@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.npm-cache/
+.qa/
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db
+private/
+exports/
+profile*.json
+ABOUT-ME*.md
+AI-CONTEXT*.md
+Proust-*.md

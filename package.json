@@ -1,0 +1,19 @@
+{
+  "name": "proust-md",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A private Proust-style interview and a portable, consent-based AI collaboration card.",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:ui": "node build.mjs && node test/browser.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "playwright-core": "1.66.1"
+  }
+}

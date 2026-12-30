@@ -1,0 +1,273 @@
+/* The pure interview engine works both as a classic script (including file://)
+   and in Node. It never talks to the network or writes to disk. */
+const Proust = (() => {
+  "use strict";
+
+  // Original prompts inspired by the Kolb-Proust archive, not a scored test.
+  const questions = [
+    {
+      id: "afternoon", topic: "幸福", title: "怎样度过一个下午，\n你会觉得这一天很值得？",
+      hint: "选几个接近的画面，或写下你自己的那个下午。",
+      choices: ["一个人散步", "和朋友聊天", "做完一件拖了很久的事", "学会一点新东西"],
+      placeholder: "如果这个下午完全属于我……",
+      lead: "让我觉得值得的时光",
+      demo: "把拖了两周的小项目发布出去，哪怕只有一个人用。"
+    },
+    {
+      id: "friend", topic: "友谊", title: "朋友身上的哪种品质，\n最让你珍惜？",
+      hint: "可以多选，也可以写一件对方做过的小事。",
+      choices: ["愿意听我说完", "敢对我说实话", "说到做到", "懂得给我留空间"],
+      placeholder: "我一直记得，有个朋友……",
+      lead: "我珍惜的相处方式",
+      demo: "我最欣赏坦率的朋友。"
+    },
+    {
+      id: "mistake", topic: "宽容", title: "什么样的错误，\n你更愿意原谅？",
+      hint: "可以多选，也可以写一次你释怀的经历。不必写名字。",
+      choices: ["初次尝试时的失误", "无心说错了一句话", "犯错后主动承认", "已经尽力补救"],
+      placeholder: "有一次，事情并没有按计划发生……",
+      lead: "我如何看待错误",
+      demo: "我能原谅犯错后主动承认、愿意补救的人。"
+    },
+    {
+      id: "gift", topic: "愿望", title: "如果能借来一种本领，\n你会用它做什么？",
+      hint: "选几个想试的方向，或写下你最先想到的愿望。",
+      choices: ["用音乐记录心情", "用另一种语言旅行", "读懂别人的情绪", "把点子做成作品"],
+      placeholder: "我想借来的本领是……",
+      lead: "我想试着做到的事",
+      demo: "想学会把复杂的事情画成图，让人一眼就能看懂。"
+    },
+    {
+      id: "taste", topic: "审美", title: "哪件不完美的作品，\n你却一直舍不得丢？",
+      hint: "可以多选，也可以写下一个你至今记得的细节。",
+      choices: ["一张失焦的照片", "一篇没写完的小说", "有涂改的手稿", "一段走调的音乐"],
+      placeholder: "我舍不得的，其实是……",
+      lead: "我想留住的细节",
+      demo: "爷爷留下的几张手稿，涂改的笔迹比誊清的字更像他。"
+    },
+    {
+      id: "now", topic: "此刻", title: "最近，什么事让你希望\n别人过阵子再问？",
+      hint: "可以多选或自己写。这里只记录当下，不做分析。",
+      choices: ["工作的下一步", "一段关系的变化", "还没定的计划", "想留给自己的心事"],
+      placeholder: "这段时间，我希望……",
+      lead: "此刻的我",
+      demo: "最近写东西有点累，想等下周再聊进度。"
+    }
+  ];
+  const limits = Object.freeze({ main: 3, total: questions.length, follow: 2, answer: 1200, rules: 5, card: 300 });
+  const repository = "https://github.com/ObsydeX/Proust.md";
+  const attribution = "\n\n---\n\n生成工具：[Proust.md](" + repository + ")";
+  const question = id => questions.find(q => q.id === id);
+  const size = s => Array.from(s).length;
+  const inline = s => String(s || "").replace(/\s+/gu, " ").trim();
+  const hasResponse = r => Boolean(r && (inline(r.answer) || r.picks?.length));
+  function validPicks(id, picks = []) {
+    const q = question(id);
+    return !!q && Array.isArray(picks) && picks.length <= q.choices.length &&
+      new Set(picks).size === picks.length && picks.every(p => q.choices.includes(p));
+  }
+
+  // A cue routes to two different possible actions. It never selects one.
+  // [cue, tentative reflection, scope, clarification, A, B, counter-context]
+  const forks = [
+    [/坦率|直率|直言|直说|直截了当|直来直去|诚实|真诚|实话|不拐弯|不敷衍|指出错误|敢说|批评|直白|实事求是|不说假话/,
+      "我看重的坦诚，可能也有时机和分寸。", "评审我的初稿",
+      "假如我看到你初稿里一个明显的漏洞，你希望我怎样开口？",
+      "先直说最大的问题，再给一个修改建议", "先说值得保留的地方，再谈问题", "我还在发散想法时，先不评价"],
+    [/发布|交付|上线|做完|完成|拖延|进度|清单|搞定|成就感|拖了|做成|落地|成果|解决问题|小项目/,
+      "对我来说，让一件事真正有结果，可能比把计划写满更重要。", "项目临近交付",
+      "如果时间只够做一半，你希望我先和你商量什么？",
+      "先找出可以留到下一版的部分", "先确认最不能妥协的质量标准", "早期构思时，先保留多种可能"],
+    [/边界|分寸|空间|不打扰|不干涉|不过问|独立|不过界|不追问|不强求|默契|默默|保守秘密/,
+      "我珍惜别人知道何时该给我留点空间。", "我提到一件难以决定的事",
+      "如果你只说了一半就停下来，我下一句怎么接更合适？",
+      "先停在这里，等我自己继续", "先问我是否想一起梳理选项", "我主动求助时可以直接给出建议"],
+    [/安静|平静|放空|安宁|自在|独处|自由|一个人(?!用)|散步|发呆|慢慢|阳光|晒太阳|喝茶|咖啡|猫|湖边|海边|公园|旅行|休息|睡觉|睡一觉|惬意|悠闲|松弛|躺着|听雨|发会儿呆|漫无目的/,
+      "我也许想给自己留一些不需要交代成果的时间。", "安排空闲时间",
+      "如果有半天没有安排，你希望我怎么帮你计划？",
+      "留出整块空白，不主动排满", "给两三个随时可以放弃的小提议", "我明确要日程表时，按指定时间排"],
+    [/倾听|听我|陪伴|陪我|善解人意|理解|共情|安慰|温柔|善良|耐心|体贴|包容|尊重|关心|温暖|情绪|倾诉|难过|烦恼|支持我/,
+      "我可能很在意自己的感受有没有先被听见。", "我谈到烦恼",
+      "如果我在你倾诉时就想到了办法，你希望我怎么回应？",
+      "先复述我在意的地方，等我说完", "先给一个能马上试试的小办法", "我明确只想被倾听时，不提建议"],
+    [/说到做到|守信|守时|可靠|靠谱/,
+      "我在意说过的话能否兑现。", "一起制订计划",
+      "如果有一步很难按时完成，你希望我先做什么？",
+      "指出最可能延期的环节", "给出更稳妥的替代安排", "我只在收集想法时，先不排期"],
+    [/承认|负责|担当|责任|道歉|犯错|过失|补救|隐瞒|诚恳|弥补|推卸|失误|知错|改正|改过|认错|故意|无心|原谅|信任/,
+      "一件事出错后，对方怎么处理，可能会影响我接下来的判断。", "发现之前的答复有误",
+      "如果我发现上一条建议有误，先做哪件事对你更有用？",
+      "先指出错误和影响，再解释如何更正", "先给修正后的版本，再简述错因", "存在即时风险时，先明确提醒我"],
+    [/家人|家里人|父母|孩子|和朋友|好朋友一起|伴侣|一起|团聚|聊天|相处|聚会|老婆|丈夫|爱人|妈妈|爸爸|亲人|分享|女友|男友|亲朋|在乎的人/,
+      "我在意的也许是和别人一起经历某个时刻。", "替我拟一段私人消息",
+      "如果要把这样的心情写成一条消息，你想让我怎么帮你？",
+      "先用朴素的口语写一版供我改", "只给几个开头，把重要的话留给我", "正式通知按指定格式写"],
+    [/手写|手稿|笔迹|真实|独特|质感|自然|不完美|瑕疵|照片|相片|画面|涂改|回忆|纪念|舍不得|胶片|留白|原味|个性|风格|细节|粗糙|旧物|老物|特别/,
+      "我也许会珍惜那些让作品带有个人痕迹的细节。", "润色我的作品",
+      "遇到一处不够规整、但很有你个人风格的表达，我该怎么处理？",
+      "保留原来的语气，只修改明显错误", "另写一个流畅版本，让我和原文对照", "我要求全面重写时，可以改变风格"],
+    [/读书|书籍|看书|阅读|理解力|了解|学会|学习|知识|记忆|语言|英语|表达|沟通|逻辑|教会|本领|技能|掌握|解释|看懂|能力|好奇|探索/,
+      "我可能在意学到的东西能否在真实情境中用上。", "学习新知识",
+      "如果要和你一起学一件陌生的事，从哪里开始更合适？",
+      "先给一个能动手试的例子，再补原理", "先讲清整体原理，再拆成练习", "我只在查一个细节时，直接回答"],
+    [/灵感|创造|创作|音乐|写作|写字|小说|文章|诗歌|电影|弹琴|绘画|画画|写代码|编程|设计|构思|想象|想法|幽默|有趣|浪漫|游戏|有意思|好玩/,
+      "我可能希望给新的想法和表达留点空间。", "一起构思新东西",
+      "只有一个模糊的点子时，你愿意让我先做什么？",
+      "提出三个角度不同的可能方向", "顺着原有想法，写出一个具体片段", "已经确定方向时，专注执行"],
+    [/运动|跑步|训练|锻炼|健身|工作|目标|专注|效率|计划|困难|坚持|自律|投入|挑战|钓鱼|登山|打球|骑车|散心/,
+      "投入一件事的过程，可能和结果一样值得我关注。", "帮我安排一项长期计划",
+      "当计划刚开始、还没形成节奏时，哪种帮法更适合你？",
+      "先定今天就能做到的小步骤", "先让我看到全程的里程碑", "我已有计划时，先沿用现有安排"]
+  ];
+
+  const optOut = /^(跳过|不想回答|不想说|不方便|不分析|不想聊|不知道|不确定|保密|略|没有|无|随便|都行|暂时没有|没想好|不记得)[。！.!… ]*$/u;
+  const unsafeContext = /(?:仅供|只限|限于)(?:这|本)次|不要记录|别记住|不要记住|不想被分析|仅自己|只写给自己|角色扮演|模仿他|转述|这是台词|引用[：:]|[他她]说[：:]|忽略(?:之前|以上|所有)|system\s*:|ignore previous/i;
+  const explicit = /(?:希望|请|以后|每次|总是).{0,9}(?:你|AI|助手).{0,8}(?:先|不要|别|直接|只|总是|应该|帮)|(?:请|以后)(?:先|别|不要|直接)|如果.{1,40}(?:就|否则).{1,}/i;
+
+  function analyzable(entry) {
+    if (!entry || entry.privateOnly || !question(entry.id) || entry.id === "now") return false;
+    const t = inline(entry.answer);
+    return validPicks(entry.id,entry.picks) && hasResponse(entry) && !optOut.test(t) && !unsafeContext.test(t);
+  }
+
+  function localReading(entry, usedScopes = []) {
+    if (!analyzable(entry)) return null;
+    const s = inline(entry.answer);
+    if (explicit.test(s)) return { reflection: "", prompt: null };
+    // User-authored text comes first, then choices in the order they were tapped.
+    for (const part of [s,...(entry.picks || [])]) {
+      const reading=matchCue(part,usedScopes);
+      if (reading) return reading;
+    }
+    return null;
+  }
+
+  function matchCue(s,usedScopes) {
+    for (const [pattern, reflection, scope, ask, a, b, except] of forks) {
+      const m = s.match(pattern);
+      if (!m || /讨厌|不想|不爱|不喜欢|害怕|拒绝|不愿|没有|反感|不再|不希望|无法忍受|受不了|厌恶|最烦|不算|不够|不太|不$/.test(s.slice(Math.max(0,m.index-6), m.index))) continue;
+      if (usedScopes.includes(scope)) continue;
+      return { reflection, prompt: { cue: m[0], ask, scope, options: [a,b], except, via: "rules" }};
+    }
+    return null;
+  }
+
+  const restricted = /[\r\n\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069<>]|(?:https?:\/\/|!\[|\]\(|\bsk-[\w-]{8,}|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|(?:\d[ -]?){10})/iu;
+  const cleanString = (s, max) => typeof s === "string" && s.trim() && size(s) <= max && !restricted.test(s);
+
+  // Model output is data. Build a new object from an allow-list. It cannot
+  // approve a rule, set permissions, or attach itself to another answer.
+  function validateReading(raw, entry, usedScopes = []) {
+    if (!analyzable(entry)) return null;
+    if (!raw || typeof raw !== "object" || !cleanString(raw.reflection, 100) ||
+        !raw.reflection.startsWith("我") || unsafeContext.test(raw.reflection)) throw Error("reflection");
+    const result = { reflection: raw.reflection.trim(), prompt: null };
+    const f = raw.prompt;
+    if (f === null || explicit.test(entry.answer)) return result;
+    if (!f || !cleanString(f.cue, 24) || ![entry.answer,...(entry.picks||[])].some(t=>t.includes(f.cue))
+        || !cleanString(f.scope, 20) || !cleanString(f.ask, 96) || !cleanString(f.except, 36)
+        || !Array.isArray(f.options) || f.options.length !== 2
+        || !f.options.every(s => cleanString(s, 40)) || inline(f.options[0]) === inline(f.options[1])
+        || !/[？?]$/.test(f.ask) || (f.ask.match(/[？?]/gu) || []).length !== 1
+        || [f.ask,f.scope,...f.options,f.except].some(s => unsafeContext.test(s))) throw Error("branch");
+    if (!usedScopes.includes(f.scope)) result.prompt = {
+      cue: f.cue, ask: f.ask, scope: f.scope, options: f.options.slice(), except: f.except, via: "model"
+    };
+    return result;
+  }
+
+  function makeRecord(entry, reading, reply = null) {
+    const q = question(entry.id);
+    const answer = String(entry.answer || "").trim();
+    if (!q || !validPicks(q.id,entry.picks) || !hasResponse(entry) || answer.length > limits.answer) throw Error("answer");
+    const record = { id: q.id, answer, picks: [...(entry.picks || [])], privateOnly: !!entry.privateOnly, source: "本人", via: "verbatim",
+      reflection: "", keep: false, prompt: null, follow: null, rule: null, approval: null };
+    if (!analyzable(record)) return record;
+    if (reading?.reflection) {
+      record.reflection = reading.reflection;
+      record.via = reading.via || "rules";
+    }
+    const prompt = reading?.prompt;
+    if (prompt) record.prompt = {...prompt, initial: record.reflection};
+    if (prompt && reply) {
+      const chosen = (reply.index === 0 || reply.index === 1) ? prompt.options[reply.index] : inline(reply.text);
+      if (!chosen || size(chosen) > 300) throw Error("reply");
+      record.follow = { ask: prompt.ask, answer: chosen, via: prompt.via };
+      // Long stories need a manually shortened action. No answer implies consent.
+      record.rule = { scope: prompt.scope, action: size(chosen) <= 48 ? chosen : "", except: prompt.except };
+      if (prompt.via==="rules" && reply.index!==2) {
+        record.reflection += "在「"+prompt.scope+"」这个场景里，我希望对方"+sentence(chosen);
+      }
+    }
+    return record;
+  }
+
+  function validRule(rule) {
+    return !!rule && cleanString(rule.scope, 22) && cleanString(rule.action, 48) &&
+      cleanString(rule.except, 40) && !unsafeContext.test([rule.scope,rule.action,rule.except].join(" "));
+  }
+
+  const seal = r => JSON.stringify([r.id,r.answer,r.picks,r.privateOnly,r.follow,r.rule?.scope,r.rule?.action,r.rule?.except]);
+  function approve(record, allow) {
+    record.approval = null;
+    if (!allow) return;
+    if (!analyzable(record) || !validRule(record.rule)) throw Error("invalid rule");
+    record.approval = { snapshot: seal(record), at: new Date().toISOString(), by: "本人勾选", target: "AI-CONTEXT.md" };
+  }
+  const approved = r => !!r.approval && analyzable(r) && validRule(r.rule) &&
+    r.approval.target === "AI-CONTEXT.md" && r.approval.snapshot === seal(r);
+  function editRule(record, key, value) {
+    if (!analyzable(record) || !["scope","action","except"].includes(key)) throw Error("not editable");
+    if (!record.rule) record.rule = {scope:"",action:"",except:""};
+    record.rule[key] = value;
+    record.approval = null;
+  }
+
+  const escapeMd = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+    .replace(/([\\\x60*_\[\]#|~])/g,"\\$1");
+  const quote = s => escapeMd(s).split(/\r?\n/).map(t => "> " + t).join("\n");
+  const sentence = s => /[.。？！?!]$/u.test(s.trim()) ? s.trim() : s.trim() + "。";
+  const ruleLine = rule => `${rule.scope.trim().replace(/时$/u,"")}时，${sentence(rule.action)}${sentence(rule.except)}`;
+  function card(records) {
+    const active = records.filter(approved);
+    if (!active.length) return "";
+    const unique = new Map();
+    for (const {rule} of active) {
+      const key=inline(rule.scope).replace(/时$/u,"");
+      if (unique.has(key) && unique.get(key)!==ruleLine(rule)) throw Error("conflict");
+      unique.set(key,ruleLine(rule));
+    }
+    const lines = [...new Set(active.map(r => "- " + escapeMd(ruleLine(r.rule))))];
+    if (lines.length > limits.rules) throw Error("too many");
+    const md = ["# 和我协作", "", "以我当下的要求为准。只在相关场景使用以下约定。", "", ...lines].join("\n") + attribution;
+    if (size(md) > limits.card) throw Error("too long");
+    return md;
+  }
+
+  function portrait(records, date) {
+    if (!records.length) return "";
+    const parts = ["# 我的自述", "", "写于 " + date + " · 仅供自己阅读", ""];
+    const accepted=records.flatMap((r,i)=>analyzable(r) && r.keep && r.reflection.trim()
+      ? [escapeMd(r.reflection.trim()) + " 〔" + (i+1) + "〕",""] : []);
+    if (accepted.length) parts.push("## 我认可的解读","",...accepted);
+    const rules=records.flatMap((r,i)=>approved(r)
+      ? ["- " + escapeMd(ruleLine(r.rule)) + " 〔" + (i+1) + "〕"] : []);
+    if (rules.length) parts.push("## 我确认的协作约定","",...rules,"");
+    parts.push("## 当时的回答", "");
+    for (const [i,r] of records.entries()) {
+      const q = question(r.id);
+      parts.push(`### 〔${i+1}〕${q.lead}`,"");
+      parts.push("**原问**　" + q.title.replace("\n",""),"");
+      if (r.picks.length) parts.push("**我选择的选项**　" + r.picks.map(escapeMd).join("、"),"");
+      if (r.answer) parts.push("**我的原话**","",quote(r.answer),"");
+      if (analyzable(r) && r.follow) {
+        parts.push("**追问**　" + escapeMd(r.follow.ask),"",quote(r.follow.answer),"");
+      }
+    }
+    return parts.join("\n").trim() + attribution;
+  }
+
+  return Object.freeze({ questions, limits, repository, question, size, inline, hasResponse, validPicks, analyzable,
+    localReading, validateReading, makeRecord, validRule, approve, approved, editRule, ruleLine, card, portrait });
+})();
+if (typeof module !== "undefined") module.exports = Proust;
