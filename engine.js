@@ -8,7 +8,7 @@ const Proust = (() => {
   const questions = [
     {
       id: "afternoon", topic: "幸福", title: "怎样度过一个下午，\n你会觉得这一天很值得？",
-      hint: "选几个接近的画面，或写下你自己的那个下午。",
+      hint: "可以多选，也可以写下你自己的那个下午。",
       choices: ["一个人散步", "和朋友聊天", "做完一件拖了很久的事", "学会一点新东西"],
       placeholder: "如果这个下午完全属于我……",
       lead: "让我觉得值得的时光",
@@ -141,14 +141,24 @@ const Proust = (() => {
     if (!s) return patterns.read(entry.picks,usedScopes);
     if (!needsModel(entry)) return patterns.read([s],usedScopes);
     if (explicit.test(s)) return { reflection: "", prompt: null };
-    // Do not make a contradictory qualifier disappear behind an earlier choice.
-    return matchCue(s,usedScopes);
+    // Avoid inferring a preference from a rejected option or someone else's view.
+    // An explicitly preferred clause takes precedence over an earlier anecdote.
+    const clauses=s.split(/[，。；！？,;!?]|(?:但是|不过|然而|而是|但我|可我)/u)
+      .map(v=>v.trim()).filter(Boolean);
+    const stronger=clauses.filter(t=>/(更喜欢|更想|更希望|更在意|更需要|最看重|最希望|我宁可|对我来说)/.test(t));
+    for(const clause of stronger.length?stronger:clauses){
+      if(/^(?:他们|他|她|别人|有人|朋友|大家|同事|家人|父母).{0,5}(?:说|喜欢|认为|想要|觉得|希望|要求|需要|劝)/.test(clause))continue;
+      if(/讨厌|不想|不爱|不喜欢|害怕|拒绝|不愿|没有|反感|不再|不希望|无法忍受|受不了|厌恶|最烦|不算|不够|不太|从不|不必|不接受|不需要|别再|请别|不要|并非|未必|不是|不适合|不享受|不值得|不擅长/.test(clause))continue;
+      const reading=matchCue(clause,usedScopes);
+      if(reading)return reading;
+    }
+    return null;
   }
 
   function matchCue(s,usedScopes) {
     for (const [pattern, reflection, scope, ask, a, b, except] of forks) {
       const m = s.match(pattern);
-      if (!m || /讨厌|不想|不爱|不喜欢|害怕|拒绝|不愿|没有|反感|不再|不希望|无法忍受|受不了|厌恶|最烦|不算|不够|不太|不$/.test(s.slice(Math.max(0,m.index-6), m.index))) continue;
+      if (!m || /[不莫勿别]$/.test(s.slice(0,m.index))) continue;
       if (usedScopes.includes(scope)) continue;
       return { reflection, prompt: { cue: m[0], ask, scope, options: [a,b], except, via: "rules" }};
     }
@@ -262,13 +272,35 @@ const Proust = (() => {
     return patterns.compose(inputs).map(item=>{
       const rule={scope:item.scope,action:item.action,except:item.except};
       const sources=item.evidence.map(e=>seal(records[e.number-1]));
-      return {...item,rule,refs:item.evidence.map(e=>"〔"+e.number+"〕").join(""),
-        key:JSON.stringify([sources,item])};
+      return {...item,rule,refs:item.evidence.map(e=>e.number).sort((a,b)=>a-b).map(n=>"〔"+n+"〕").join(""),
+        key:JSON.stringify([sources,item.action,item.contrast.action])};
     });
   }
 
+  function choose(item,variant,reverse=false) {
+    if(!["base","contrast","own",null].includes(variant))throw Error("unknown comparison");
+    const action=variant==="own"?"":variant==="contrast"?item.contrast.action:item.action;
+    return {key:item.key,variant,reverse,rule:{...item.rule,action},keep:false,share:false,signature:null};
+  }
+
+  const consentKey=d=>JSON.stringify([d.key,d.variant,d.rule.scope,d.rule.action,d.rule.except]);
+  function allowChoice(d,allow) {
+    d.share=false;
+    d.signature=null;
+    if(!allow)return;
+    if(!d.variant||!validRule(d.rule))throw Error("invalid rule");
+    d.share=true;
+    d.signature=consentKey(d);
+  }
   function selected(records,decisions,kind) {
-    return synthesize(records).filter(item=>decisions.some(d=>d.key===item.key && d[kind]===true));
+    return synthesize(records).flatMap(item=>{
+      const d=decisions.find(choice=>choice.key===item.key);
+      if(!d?.variant || !d[kind])return [];
+      if(kind==="keep" && d.variant==="own")return [];
+      if(kind==="share" && (!validRule(d.rule)||d.signature!==consentKey(d)))return [];
+      const reading=d.variant==="contrast"?item.contrast:item;
+      return [{...item,...reading,rule:d.rule}];
+    });
   }
 
   const seal = r => JSON.stringify([r.id,r.answer,r.picks,r.privateOnly,r.follow,r.rule?.scope,r.rule?.action,r.rule?.except]);
@@ -340,6 +372,6 @@ const Proust = (() => {
 
   return Object.freeze({ questions, limits, repository, question, size, inline, hasResponse, validPicks, analyzable,
     needsModel, localReading, validateReading, makeRecord, validRule, approve, approved, editRule, ruleLine, card, portrait,
-    analysisPrompt, importAnalysis, synthesize });
+    analysisPrompt, importAnalysis, synthesize, choose, allowChoice });
 })();
 if (typeof module !== "undefined") module.exports = Proust;

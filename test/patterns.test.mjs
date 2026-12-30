@@ -7,7 +7,12 @@ function preset(id,choice,branch=2) {
   const entry={id,picks:[q.choices[choice]],answer:""};
   return E.makeRecord(entry,E.localReading(entry),branch===2?null:{index:branch});
 }
-const grant=item=>({key:item.key,keep:true,share:true});
+const grant=(item,variant="base")=>{
+  const d=E.choose(item,variant);
+  d.keep=true;
+  E.allowChoice(d,true);
+  return d;
+};
 
 test("20 public choices have their own meanings. No preset calls a model",()=>{
   const meanings=new Set();
@@ -36,6 +41,10 @@ test("all 64 opening combinations yield distinct worked examples and ordered rul
     const records=[a,b,c], [item]=E.synthesize(records);
     assert.equal(item.evidence.length,3);assert(E.validRule(item.rule));
     assert.match(item.action,/^先.+，再.+，最后.+/);
+    assert.notEqual(item.highlight,item.contrast.highlight);
+    assert.notEqual(item.action,item.contrast.action);
+    assert.equal(item.sample.replace(item.highlight,""),item.contrast.sample.replace(item.contrast.highlight,""));
+    assert(E.card(records,[grant(item,"contrast")]).includes(item.contrast.action));
     assert(E.size(E.card(records,[grant(item)]))<=E.limits.card);
     assert(!item.sample.includes("undefined"));
     if(!a.follow&&!b.follow&&!c.follow){
@@ -55,6 +64,9 @@ test("the creative scenario works independently and cannot reuse another approva
     const records=[...opening,preset("gift",i%4,Math.floor(i/4)),preset("taste",j%4,Math.floor(j/4))];
     const [plan,creative]=E.synthesize(records);
     assert(E.validRule(creative.rule));
+    assert.notEqual(creative.highlight,creative.contrast.highlight);
+    assert.notEqual(creative.action,creative.contrast.action);
+    assert(E.card(records,[grant(creative,"contrast")]).includes(creative.contrast.action));
     assert.equal(creative.refs,"〔3〕〔4〕");
     const card=E.card(records,[grant(creative)]);
     assert(card.includes(creative.action)&&!card.includes(plan.action));
@@ -66,12 +78,12 @@ test("the creative scenario works independently and cannot reuse another approva
 test("synthesis links evidence, respects independent exports and drops stale permissions",()=>{
   const f=preset("friend",1,0),m=preset("mistake",2),rs=[m,f];
   const [item]=E.synthesize(rs);
-  assert.equal(item.refs,"〔2〕〔1〕");
+  assert.equal(item.refs,"〔1〕〔2〕");
   assert.match(item.sample,/估错/);
   assert.equal(E.card(rs),"");
   assert(!E.portrait(rs,"").includes(item.title));
-  assert(E.portrait(rs,"",[{key:item.key,keep:true}]).includes(item.title));
-  assert(!E.portrait(rs,"",[{key:item.key,share:true}]).includes(item.title));
+  assert(E.portrait(rs,"",[{...E.choose(item,"base"),keep:true}]).includes(item.title));
+  assert(!E.portrait(rs,"",[{...grant(item),keep:false}]).includes(item.title));
   const d=[grant(item)];
   assert(!/敢对我|旅行手记|朋友|我估错/.test(E.card(rs,d)));
   for(const next of [[preset("mistake",3),f],[m,preset("friend",1,1)],[m,{...f,privateOnly:true}],[m]]) {
@@ -110,4 +122,37 @@ test("untrusted external replies require a real excerpt and never bring permissi
     assert.throws(()=>read({...obj,...patch}));
   }
   assert.throws(()=>E.importAnalysis(original,"malformed"));
+});
+
+test("pair choices, alternatives and manual rules have separate, revocable consent",()=>{
+  const rs=[preset("friend",1),preset("mistake",2),preset("afternoon",2)];
+  const [item]=E.synthesize(rs);
+  const blank=E.choose(item,null);
+  assert.throws(()=>E.allowChoice(blank,true));
+  const alt=grant(item,"contrast");
+  assert(E.card(rs,[alt]).includes(item.contrast.action));
+  assert(!E.card(rs,[alt]).includes(item.action));
+  assert(E.portrait(rs,"",[alt]).includes(item.contrast.sample));
+  assert(!E.portrait(rs,"",[alt]).includes(item.sample));
+  alt.rule.action="未经重新确认的动作";
+  assert.equal(E.card(rs,[alt]),"");
+  const own=E.choose(item,"own");
+  assert.throws(()=>E.allowChoice(own,true));
+  own.rule.action="先问我是否接受延期";
+  E.allowChoice(own,true);
+  assert(E.card(rs,[own]).includes(own.rule.action));
+  assert(!E.portrait(rs,"",[own]).includes(item.title));
+  E.allowChoice(own,false);
+  assert.equal(E.card(rs,[own]),"");
+});
+
+test("negative statements and attributed opinions are not positive cues",()=>{
+  const read=answer=>E.localReading({id:"friend",answer})?.prompt;
+  for(const text of ["我不喜欢朋友直接指出错误","大家都觉得一个人散步最好","我从不直说","说到做到并非我最看重的事"]){
+    assert.equal(read(text),undefined,text);
+  }
+  const mixed=read("我不喜欢朋友直接指出错误，我更需要有人耐心听我说话。");
+  assert.match(mixed.scope,/烦恼/);
+  assert.match(read("朋友说我该早点交付，不过我更喜欢一个人散步。").scope,/空闲/);
+  assert.match(read("以前我会选择安静，现在更喜欢把事情做完。").scope,/交付/);
 });

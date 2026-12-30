@@ -10,7 +10,7 @@ const ProustPatterns = (() => {
   const entries = new Map([
     ["一个人散步",option("留白","我独自走一段路时，也许最珍惜的是这段时间可以不向谁交代。",
       "安排空闲时间","如果空出半天，你希望我把安排写到什么程度？","我明确要时间表时，再细排",
-      ["留出整段空白，不主动排满","剩下的半小时留给你，今天就停在这里。"],
+      ["留出整段空白，不主动排满","今晚不再加任务，没做完的明天再接着做。"],
       ["给几个能随时放弃的提议","可以先歇一会儿，或只改开头。两件都不做也行。"],
       ["给我留点可自由支配的时间","可以把一部分留到明天，给自己留点时间。"])],
     ["和朋友聊天",option("交流","有些下午值得记住，可能是因为有人和我一起把一件小事聊得很有意思。",
@@ -20,19 +20,19 @@ const ProustPatterns = (() => {
       ["先留一个讨论的机会","要不要先找一位朋友试读开头？"])],
     ["做完一件拖了很久的事",option("收尾","让我松口气的可能是终于有了一个能交出去的结果，哪怕它还很小。",
       "项目临近交付","如果只够做一半，你希望我先和你商量什么？","构思阶段先不缩小范围",
-      ["先找出可以留到下一版的部分","今晚先发文字版，配图明天补。"],
+      ["先找出可以留到下一版的部分","如果要准点发，配图就留到明天补。"],
       ["先确认最不能妥协的质量标准","哪怕明天再发，也要先核对完文中的地名吗？"],
       ["先确定这次要完成的最小成果","先定一下，今晚做到哪一步就算完成？"])],
     ["学会一点新东西",option("弄懂原理","我在意的也许是下次遇到类似的事，能比这次多靠自己一点。",
       "学习新知识","学一个陌生概念时，从哪里开始更合适？","只查细节时直接回答",
-      ["先给能动手试的例子","我们先试排一段，计一下时，再估剩下的篇幅。"],
+      ["先给能动手试的例子","下次可以先排一页，用它的耗时来估算全篇。"],
       ["先讲清原理再练习","先看估时为什么会偏，再按每段实测时间重算。"],
       ["留一个能学会的方法","可以留五分钟，看看下次怎么把耗时估得更准。"])],
 
     ["愿意听我说完",option("听完再回应","我需要的也许是先把话说完整，再决定是要建议还是陪伴。",
       "我谈到烦恼","你还在说，我已经想到一个办法。这时怎样接话合适？","我明确要方案时直接给",
       ["先复述我的顾虑","你担心今晚来不及发，也不想让大家白等。"],
-      ["先接住感受再给一步建议","这确实让人着急。我们先把剩余时间看清楚。"],
+      ["先接住感受再给一步建议","眼看就要到约好的时间了，着急很正常。"],
       ["先听清我的顾虑","听起来，你最担心的是今晚赶不上。"])],
     ["敢对我说实话",option("坦诚","我珍惜有人愿意把坏消息告诉我。至于怎样开口，我也有自己的偏好。",
       "评审我的初稿","如果初稿有个明显问题，你希望我怎样开口？","我还在发散想法时，先不评价",
@@ -47,7 +47,7 @@ const ProustPatterns = (() => {
     ["懂得给我留空间",option("自主决定","有人愿意等我自己想清楚，我可能反而更容易说出真实的想法。",
       "我提到难以决定的事","你说到一半停下来，我怎么接更合适？","我主动求助时可以直接给建议",
       ["先说明情况，不催我决定","不用现在决定要不要延期。"],
-      ["先征求我对下一步的意见","要一起看一下今晚还能完成多少吗？"],
+      ["先征求我对下一步的意见","你愿意的话，我们可以一起看这次怎么调整。"],
       ["把决定权留给我","要不要改发布时间，由你决定。"])],
 
     ["初次尝试时的失误",option("试错","第一次没做好时，我可能更想弄明白还能试什么，暂时不急着评定能力。",
@@ -57,18 +57,18 @@ const ProustPatterns = (() => {
       ["把失误变成一次小试验","不妨拿一张图实测一下，看看时间花在哪。"])],
     ["无心说错了一句话",option("澄清","一句话听着不对时，我可能愿意给对方一次重新表达本意的机会。",
       "用词引起误解","发现我用错了词，先做哪件事比较好？","事实有误时直接更正",
-      ["先澄清原意","我说的“完成”指写完正文，没算进排版。"],
+      ["先澄清原意","我说“能完成”时只算了写作，没算排版。"],
       ["先换成不易误解的说法","我换个准确说法，今晚能写完，排版还差半小时。"],
       ["澄清容易误解的地方","刚才的“写完”只指正文，不包括排版。"])],
     ["犯错后主动承认",option("担责","比起等我自己发现，我可能更看重对方能主动说出自己哪里判断错了。",
       "发现之前的建议有误","发现我把事情估错了，你希望先听到什么？","有紧急风险时先提醒风险",
       ["说明自己错在哪里及其影响","我把排版时间少算了一半，还差半小时。"],
-      ["先更正结论再交代错因","还需要一小时。我刚才漏算了半小时的排版。"],
+      ["先更正结论再交代错因","要比原定时间晚半小时。我刚才漏算了排版。"],
       ["主动说明错因和影响","我估错了时间，漏算了半小时的排版。"])],
     ["已经尽力补救",option("补救","出了问题后，看到对方采取实际行动，可能比反复听他解释更让我安心。",
       "原先的建议行不通","原来的建议已经行不通了，你想先看到什么？","有紧急风险时先提醒风险",
       ["先给一条可执行的补救办法","用现成的版式能省下二十分钟。"],
-      ["先列出补救代价让我选","套用旧版式能省二十分钟，但版面会简单些。"],
+      ["先列出补救代价让我选","用旧版式能省二十分钟，代价是要删掉跨页图。"],
       ["先给能立即执行的补救办法","可以套用上次的版式，先省下二十分钟。"])],
 
     ["用音乐记录心情",option("情绪","我想把一种难以直接说出来的心情留住，让以后再听的人也能感受到。",
@@ -110,7 +110,7 @@ const ProustPatterns = (() => {
     ["一段走调的音乐",option("真情实感","即使不够准确，有些声音也能让我记起当时唱给谁听、为什么唱。",
       "整理不完美的录音","一段录音走了调，怎么处理比较好？","正式演出版本再修音准",
       ["只清理噪声，保留原本情绪","把车里那段合唱留着，只去掉风声。"],
-      ["另留原版再做修整","随手录下的歌独立存一份，给朋友听的版本再修。"],
+      ["备份原版后做修整","随手录下的歌独立存一份，给朋友听的版本再修。"],
       ["保留自然流露的部分","可以配上那段没唱准却很开心的合唱。"])]
   ]);
 
@@ -178,25 +178,44 @@ const ProustPatterns = (() => {
     return {via:"preset",reflection,prompt};
   }
 
+  // Vary just one component. Both answers share the situation, the facts
+  // and the remaining choices. Never compare a specific answer with filler.
+  function alternate(source) {
+    const change=(index,branch)=>{
+      const {id}=source;
+      const v=source.variants[branch];
+      return {line:v.line,step:steps[id]?.[index][branch]??v.action.replace(/^先/,"")};
+    };
+    if(source.id==="mistake" && source.branch===2) {
+      if(source.index===2)return {line:"用上次的版式可以省下二十分钟，代价是少一张跨页图。",step:"列明补救办法和代价"};
+      if(source.index===3)return {line:"我漏算了半小时的排版，得先更正刚才的时间表。",step:"主动更正估计并说明错因"};
+    }
+    return change(source.index,source.branch===1?0:1);
+  }
   function compose(inputs) {
     const indexed=Object.fromEntries(inputs.map(i=>[i.id,{...i,...entries.get(i.label),
       ...entries.get(i.label).variants[i.branch]}]));
     const results=[];
-    function add(keys,scene,before,scope,except,interpret) {
+    function add(keys,scene,scope,except,interpret) {
       const sources=keys.map(k=>indexed[k]).filter(Boolean);
       if(sources.length<2)return;
       const [title,meaning]=interpret(...sources);
       const actions=sources.map(s=>steps[s.id]?.[s.index][s.branch] ?? s.action.replace(/^先/,""));
-      const action="先"+actions[0]+"，再"+actions[1]+(actions.length===3?"，最后"+actions[2]:"");
-      results.push({title,meaning,scene,before,scope,except,
-        evidence:sources.map(s=>({number:s.number,label:s.label})),
-        action,
-        sample:sources.map(s=>s.line).join("")});
+      const sequence=parts=>"先"+parts[0]+"，再"+parts[1]+(parts.length===3?"，最后"+parts[2]:"");
+      const pivot=sources.findIndex(s=>s.id==="mistake"||s.id==="taste"||s.id==="afternoon");
+      const probe=sources[pivot], other=alternate(probe);
+      const revise=actions.map((step,i)=>i===pivot?other.step:step);
+      const contrast={title:"我会看具体情境",
+        meaning:"我在问卷里选了「"+probe.label+"」。到了这个场景，比起让对方"+actions[pivot]+"，我更希望对方"+other.step+"。",
+        action:sequence(revise),highlight:other.line,sample:sources.map((s,i)=>i===pivot?other.line:s.line).join("")};
+      results.push({title,meaning,scene,scope,except,contrast,highlight:probe.line,
+        evidence:sources.map(s=>({number:s.number,label:s.label,follow:s.branch===2?"":s.action})),
+        action:sequence(actions),sample:sources.map(s=>s.line).join("")});
     }
     const {afternoon,friend,mistake}=indexed;
     add(["friend","mistake","afternoon"],
-      "今晚要发一篇旅行手记。AI 估错了排版时间，按原计划做不完。",
-      "时间有点紧，建议重新安排优先级。","原计划可能延期","我只问进度时，直接报进度",
+      "AI 说今晚能写完旅行手记，却漏算了半小时排版时间。你问它，接下来怎么办？",
+      "原计划可能延期","我只问进度时，直接报进度",
       (a,b)=>{
         if(friend && mistake) {
           const [title,meaning]=repair[friend.index*4+mistake.index];
@@ -205,8 +224,8 @@ const ProustPatterns = (() => {
         return [a.theme+"与"+b.theme,a.reflection+priorities[b.index]];
       });
     add(["gift","taste"],
-      "你想把旅行记忆做成一件送给朋友的小作品，正在向 AI 征求建议。",
-      "先整理素材，再润色成一篇完整的游记。","和我一起打磨创意作品","明确要求统一格式时按指定格式处理",
+      "你想用旅途中的照片、笔记和录音，做一份带声音的明信片送给朋友。AI 会怎么帮你？",
+      "和我一起打磨创意作品","明确要求统一格式时按指定格式处理",
       (a,b)=>[a.theme+"与"+b.theme,
         "我想试着"+creativeStarts[a.index]+"。打磨作品时，我仍然"+creativeLimits[b.index]+"。"]);
     return results;

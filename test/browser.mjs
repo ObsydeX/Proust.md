@@ -175,11 +175,13 @@ async function picksOnly(){
   assert.equal(await p.locator(".pick-note").count(),6);
   assert(!await p.isVisible("#extra"));
   assert(!await p.isVisible("#share5"));
+  await p.click("#record0>summary");
   await p.check("#share0");
   await p.click("#edit0");await pick(0).uncheck();await p.click("#continue");
   await p.click("#pass");
   assert.equal(await p.locator("article").count(),6);
   assert(!await p.isChecked("#share0"));
+  await p.click("#record1>summary");
   await p.check("#share1");await p.click("#finish");
   const doc=await download(p,"ABOUT-ME.md");
   assert(!doc.includes("一个人散步")&&!doc.includes("想保留的草稿"));
@@ -201,7 +203,7 @@ async function edges(){
   await p.fill("#custom","先问我这次是否只想听优点");
   await p.click("#follow-form .primary");
   await p.click("#early");assert.equal(await p.inputValue("#action0"),"先问我这次是否只想听优点");
-  await p.click("#more");
+  await p.click("#extra");
   await p.fill("#answer","一个人散步");await p.click("#continue");await p.click("#pass");
   await p.fill("#answer","主动道歉"+"x".repeat(1196));await p.click("#continue");
   assert.equal(await p.locator(".entry").count(),3);
@@ -282,21 +284,49 @@ async function profilesPath(width,height) {
     }
   }
   await shot(p,"combo",true);
+  assert(await p.evaluate(()=>document.querySelector("#finish").getBoundingClientRect().bottom<=innerHeight+1));
+  assert.equal(await p.locator("[name=pair0]:checked").count(),0);
   await p.locator("#insight0").screenshot({path:".qa/panel"+width+".png"});
-  assert.match(await p.innerText(".sample"),/我估错了/);
+  assert.match(await p.innerText('.response:has([value=base]) .sample'),/我估错了/);
+  await p.check("[name=pair0][value=base]");
   assert.equal(await p.locator(".ask-ai").count(),0);
-  await p.check("#accept0");await p.check("#send0");await p.click("#finish");
+  await p.check("#accept0");await p.check("#send0");
+  await shot(p,"confirmed",true);
+  await p.click("#finish");
   assert.match(await download(p,"ABOUT-ME.md"),/坏消息要主动说/);
+  assert(await p.locator("#reading-page").isVisible());
+  await p.click("#raw");
+  assert(await p.locator("#preview").isVisible());
+  assert.match(await p.textContent("#preview"),/〔1〕〔2〕〔3〕/);
+  await p.click("#raw");
   await p.click("#card");
   const doc=await download(p,"AI-CONTEXT.md");
   assert.match(doc,/先直说最大的问题，再主动说明错因和影响，最后列出可推迟的部分/);
   assert(!/旅行手记|朋友|敢对我|我估错了/.test(doc));
-  await p.click("#adjust");await p.click("#edit2");
+  await p.click("#adjust");
+  await p.check("[name=pair0][value=contrast]");
+  assert(!await p.isChecked("#send0")&&!await p.isChecked("#accept0"));
+  await p.check("#send0");await p.click("#view-card");
+  assert.match(await p.textContent("#preview"),/列明补救办法和代价/);
+  await p.click("#adjust");
+  await p.check("[name=pair0][value=own]");
+  assert(!await p.isChecked("#send0"));
+  await p.fill("#actionChoice0","先问我是否愿意推迟");
+  await p.check("#send0");
+  await p.fill("#exceptChoice0","赶工时只给最短路径");
+  assert(!await p.isChecked("#send0"));
+  await p.check("#send0");
+  await p.click("#view-card");
+  assert.match(await p.textContent("#preview"),/先问我是否愿意推迟。赶工时只给最短路径/);
+  await p.click("#adjust");
+  await p.click("#record2>summary");await p.click("#edit2");
   await p.uncheck("[name=pick][value='2']");await p.check("[name=pick][value='3']");
   await p.click("#continue");
-  assert.match(await p.innerText(".sample"),/省下二十分钟/);
+  assert.match(await p.innerText('.response:has([value=base]) .sample'),/省下二十分钟/);
+  await p.check("[name=pair0][value=base]");
   assert(!await p.isChecked("#send0") && !await p.isChecked("#accept0"));
   await p.check("#send0");
+  await p.click("#record1>summary");
   await p.fill("#reading1","这次想法变了");
   assert(!await p.isVisible("#insight0"));
   await p.click("#finish");await p.click("#card");
@@ -338,6 +368,23 @@ async function manualPath() {
   assert(doc.includes(result.rule.action)&&!/不能复制|三分钟|把话说完/.test(doc));
   await p.close();
   console.log("editable prompt, quote checking, optional response import and consent passed");
+}
+
+async function priorityPath(){
+  const p=await session(320,674);
+  await p.check("[name=pick][value='0']");await p.check("[name=pick][value='2']");
+  await p.selectOption("#primary-pick","做完一件拖了很久的事");
+  await shot(p,"priority",true);
+  await p.click("#continue");assert.match(await p.innerText("#prompt"),/只够做一半/);
+  await p.click("#back");assert.equal(await p.inputValue("#primary-pick"),"做完一件拖了很久的事");
+  await p.click("#continue");await p.click("#pass");
+  await p.check("[name=pick][value='2']");await p.click("#continue");await p.click("#pass");
+  await p.click("#early");await p.check("[name=pair0][value=contrast]");
+  await p.check("#send0");await shot(p,"compact",true);
+  await p.click("#view-card");await shot(p,"result",true);
+  assert((await download(p,"AI-CONTEXT.md")).includes("确认不能妥协的标准"));
+  await p.close();
+  console.log("primary preference, backtracking and compact preview passed");
 }
 
 async function modelPath(){
@@ -397,6 +444,7 @@ try {
   await profilesPath(375,812);
   await profilesPath(1440,900);
   await manualPath();
+  await priorityPath();
   await modelPath();
   console.log("local metrics (ms, CLS, max observed event ms)",metrics);
   assert.deepEqual(issues,[]);

@@ -1,6 +1,6 @@
 {
   "name": "proust-md",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "A private Proust-style interview and a portable, consent-based AI collaboration card.",
   "scripts": {
