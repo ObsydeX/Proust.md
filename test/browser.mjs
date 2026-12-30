@@ -247,7 +247,7 @@ async function pagesPath(){
   await p.route("**/*",route=>{
     const req=route.request(), file=req.url().slice(base.length) || "index.html";
     if (req.method()!=="GET" || !req.url().startsWith(base) ||
-        !["index.html","feather.svg","engine.js","lake.js","app.js","style.css"].includes(file)) {
+        !["index.html","feather.svg","patterns.js","engine.js","lake.js","app.js","style.css"].includes(file)) {
       issues.push("unexpected request in static build");
       return route.abort();
     }
@@ -273,6 +273,73 @@ async function pagesPath(){
   console.log("project subdirectory, 10 header widths, no requests during interview and export passed");
 }
 
+async function profilesPath(width,height) {
+  const p=await session(width,height);
+  for(const [i,index] of [2,1,2].entries()){
+    await p.check("[name=pick][value='"+index+"']");await p.click("#continue");
+    if(i<2) {
+      await p.check("[name=reply][value='0']");await p.click("#follow-form .primary");
+    }
+  }
+  await shot(p,"combo",true);
+  await p.locator("#insight0").screenshot({path:".qa/panel"+width+".png"});
+  assert.match(await p.innerText(".sample"),/我估错了/);
+  assert.equal(await p.locator(".ask-ai").count(),0);
+  await p.check("#accept0");await p.check("#send0");await p.click("#finish");
+  assert.match(await download(p,"ABOUT-ME.md"),/坏消息要主动说/);
+  await p.click("#card");
+  const doc=await download(p,"AI-CONTEXT.md");
+  assert.match(doc,/先直说最大的问题，再主动说明错因和影响，最后列出可推迟的部分/);
+  assert(!/旅行手记|朋友|敢对我|我估错了/.test(doc));
+  await p.click("#adjust");await p.click("#edit2");
+  await p.uncheck("[name=pick][value='2']");await p.check("[name=pick][value='3']");
+  await p.click("#continue");
+  assert.match(await p.innerText(".sample"),/省下二十分钟/);
+  assert(!await p.isChecked("#send0") && !await p.isChecked("#accept0"));
+  await p.check("#send0");
+  await p.fill("#reading1","这次想法变了");
+  assert(!await p.isVisible("#insight0"));
+  await p.click("#finish");await p.click("#card");
+  assert(!await p.isVisible("#download"));
+  await p.close();
+  console.log("cross-answer synthesis, change of evidence and permissions passed",width);
+}
+
+async function manualPath() {
+  const p=await session(375,812);
+  await p.fill("#answer","不能复制的原话");await p.check("#private");await p.click("#continue");
+  await p.check("[name=pick][value='1']");
+  await p.fill("#answer","我珍惜能留三分钟让我把话说完的人。");
+  await p.click("#continue");
+  if(await p.isVisible("#pass"))await p.click("#pass");
+  await p.click("#early");
+  assert.equal(await p.locator("#manual0").count(),0);
+  await p.click("#manual1");
+  await shot(p,"manual",true);
+  await p.screenshot({path:".qa/dialog375.png"});
+  const prompt=await p.inputValue("#analysis-prompt");
+  assert(prompt.includes("留三分钟") && !/敢对我说实话|不能复制/.test(prompt));
+  await p.evaluate(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async s=>{window.clip=s;}}}));
+  await p.fill("#analysis-prompt",prompt.replace("三分钟","几分钟"));
+  await p.click("#copy-prompt");
+  assert.equal(await p.evaluate(()=>window.clip),prompt.replace("三分钟","几分钟"));
+  const result={evidence:"虚构引文",reflection:"我可能在意能否先讲完自己的想法。",keep:true,approval:true,
+    rule:{scope:"我还没说完",action:"等我说完再回应",except:"我明确提问时直接回答"}};
+  await p.fill("#analysis-result",JSON.stringify(result));await p.click("#use-analysis");
+  assert.match(await p.textContent("#import-error"),/引文/);
+  result.evidence="把话说完";
+  await p.fill("#analysis-result",JSON.stringify(result));await p.click("#use-analysis");
+  assert.equal(await p.inputValue("#reading1"),result.reflection);
+  assert(!await p.isChecked("#keep1")&&!await p.isChecked("#share1"));
+  await p.check("#share1");await p.click("#finish");
+  assert(!(await p.textContent("#preview")).includes(result.reflection));
+  await p.click("#card");
+  const doc=await download(p,"AI-CONTEXT.md");
+  assert(doc.includes(result.rule.action)&&!/不能复制|三分钟|把话说完/.test(doc));
+  await p.close();
+  console.log("editable prompt, quote checking, optional response import and consent passed");
+}
+
 async function modelPath(){
   let mode="ok";
   const mock=createServer(async(req,res)=>{
@@ -292,8 +359,15 @@ async function modelPath(){
   try {
     const p=await session(1440,900,url);
     await p.click("#mode");await p.check("#local");await p.click("#ok");
+    const rejected=await p.evaluate(async()=>(await fetch("/read",{method:"POST",headers:{"Content-Type":"application/json","X-Proust-Mode":"local"},
+      body:JSON.stringify({id:"afternoon",picks:["一个人散步"],answer:"",canAsk:true})})).status);
+    assert.equal(rejected,400);
+    await p.check("[name=pick][value='0']");await p.click("#continue");
+    await p.waitForSelector("#pass");assert.equal(calls.length,0);
+    await p.click("#back");
     await p.fill("#answer","我喜欢给故事创作插图。");await p.click("#continue");
     assert.match(await p.textContent("#prompt"),/画插图/);
+    assert.equal(calls.length,1);assert(!("picks" in calls[0]));
     await p.check("[value='0']");await p.click("#follow-form .primary");
     await p.fill("#answer","秘密不能到模型");await p.check("#private");await p.click("#continue");
     assert.equal(calls.length,1);
@@ -320,6 +394,9 @@ try {
   await picksOnly();
   await portablePath();
   await pagesPath();
+  await profilesPath(375,812);
+  await profilesPath(1440,900);
+  await manualPath();
   await modelPath();
   console.log("local metrics (ms, CLS, max observed event ms)",metrics);
   assert.deepEqual(issues,[]);

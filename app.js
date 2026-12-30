@@ -26,7 +26,7 @@
   const svg = name => `<svg aria-hidden="true" viewBox="0 0 24 24">${icon[name]}</svg>`;
   const button = (id,label,style="text-button") => `<button type="button" class="${style}" id="${id}">${label}</button>`;
   const init = () => ({
-    records: [], drafts: new Map(), asked: new Set(), current: E.questions[0].id,
+    records: [], decisions: [], drafts: new Map(), asked: new Set(), current: E.questions[0].id,
     pending: null, page: "write", returnToReview: false, model: false,
     tab: "portrait", date: new Date().toLocaleDateString("zh-CN", {year:"numeric", month:"long", day:"numeric"})
   });
@@ -36,6 +36,8 @@
   const dirty = () => state.records.length || [...state.drafts.values()].some(E.hasResponse);
   const scopes = () => state.records.filter(r=>r.id!==state.current && r.rule).map(r => r.rule.scope);
   const date = () => state.date;
+  const cardText = () => E.card(state.records,state.decisions);
+  const countShared = () => state.records.filter(E.approved).length+state.decisions.filter(d=>d.share).length;
   const on = (id,fn) => { if ($(id)) $(id).onclick=fn; };
 
   function announce(msg) {
@@ -109,6 +111,7 @@
             <div class="sheet-foot"><label><input type="checkbox" id="private" ${check?"checked":""} ${locked?"disabled":""}>只写给自己${locked?" · 当下心境":""}</label>
               <span class="count" id="count"></span></div>
           </div>
+          <p class="primary-pick muted" id="priority" aria-live="polite" hidden></p>
           <div class="actions">
             ${old||fromReview?button("return",svg("back")+(fromReview?"返回核对":"取消修改")):button("swap",svg("change")+"换一题")}
             <div class="push">
@@ -120,7 +123,7 @@
         <div class="under">
           ${old?"<span>改动选项、文字或隐私设置后，原有解读和分享授权会失效。</span>":state.records.length?
             `${button("previous","修改上一题","link")}${button("early","用已答的 "+state.records.length+" 题生成档案","link")}`:
-            "<span>共 6 题，先答 3 题就能生成档案。最多 2 次追问。</span>"}
+            "<span>先答 3 题，看看 AI 会怎样回应你。共 6 题，最多 2 次追问。</span>"}
         </div>
       </section>${art}</div>`,focus);
 
@@ -130,6 +133,12 @@
     const sync=()=>{
       const draft={id,answer:input.value,picks:[...picks],privateOnly:$("private").checked};
       state.drafts.set(id,draft);
+      const custom=E.needsModel(draft);
+      $("priority").hidden=!custom && (picks.size<2 || draft.privateOnly || !!input.value.trim());
+      const hint=custom
+        ? (state.model?"继续时仅将本题和自写文字送至本机模型。":"自写文字优先。核对时可复制提示词，请自己的 AI 分析。")
+        : picks.size>1?"多选以首选「"+draft.picks[0]+"」为线索，其他选择也会保留。":"";
+      if ($("priority").textContent!==hint) $("priority").textContent=hint;
       input.placeholder=picks.size?"还想说点什么？可以留空。":q.placeholder;
       $("count").textContent=input.value.length+" / "+E.limits.answer;
       $("reset").hidden=!dirty();
@@ -185,7 +194,7 @@
     }
     const canAsk=state.asked.size<E.limits.follow || state.asked.has(entry.id);
     let reading=E.localReading(entry,scopes()), fallback=false;
-    if (state.model && E.analyzable(entry)) {
+    if (state.model && E.needsModel(entry)) {
       const ctrl=new AbortController();
       loading=ctrl;
       show("loading",`<div class="spread"><section class="leaf">${kicker("本机模型")}<h1 tabindex="-1">正在读这一段回答…</h1>
@@ -194,7 +203,7 @@
       const timer=setTimeout(()=>ctrl.abort(),32000);
       try {
         const res=await fetch("/read", {method:"POST",headers:{"Content-Type":"application/json","X-Proust-Mode":"local"},
-          body:JSON.stringify({id:entry.id,answer:entry.answer,picks:entry.picks,canAsk}),signal:ctrl.signal});
+          body:JSON.stringify({id:entry.id,answer:entry.answer,canAsk}),signal:ctrl.signal});
         if (!res.ok) throw Error("offline");
         reading=E.validateReading(await res.json(),entry,scopes());
         if (reading) reading.via="model";
@@ -219,7 +228,7 @@
     const index=[...state.asked].indexOf(entry.id)+1;
     show("follow",`<div class="spread"><section class="leaf">
       ${kicker("追问　/　"+E.question(entry.id).topic,index,E.limits.follow)}
-      <p class="cue">你提到了「${html(f.cue)}」</p>
+      <p class="cue">${f.via==="preset"?"从你的选择":"你提到了"}「${html(f.cue)}」${f.via==="preset"?"说起":""}</p>
       <h1 tabindex="-1" class="follow-title" id="prompt">${html(f.ask)}</h1>
       <form id="follow-form" aria-labelledby="prompt">
         <fieldset class="choices"><legend class="sr">选择一种回应或自己写</legend>
@@ -252,6 +261,7 @@
   function save(entry,reading,reply){
     const r=E.makeRecord(entry,reading,reply);
     const n=state.records.findIndex(x=>x.id===entry.id);
+    if(n!==-1) state.decisions=[];
     if (n===-1) state.records.push(r);
     else state.records[n]=r;
     state.pending=null;
@@ -276,14 +286,75 @@
       <small class="warning" role="alert" id="warn${i}">${b&&!b.action?"回答较长，请亲自提炼成简短动作。":""}</small>
     </details>`;
   }
+  function manualAnalysis(i) {
+    const r=state.records[i],prompt=E.analysisPrompt(r);
+    if (!prompt) return;
+    modal("请常用的 AI 帮我分析",`
+      <p>只包含本题自写的内容。请删去姓名、联系方式等隐私，再复制到你信任的 AI。网页不会替你发送。</p>
+      <label class="reading"><span>第一步　检查提示词，复制到 AI 对话中</span>
+        <textarea id="analysis-prompt" class="outline" rows="6" autocomplete="off" spellcheck="false">${html(prompt)}</textarea></label>
+      ${button("copy-prompt",svg("copy")+"复制分析提示词","quiet")}
+      <p id="copy-status" role="status"></p>
+      <label class="reading"><span>第二步　粘贴 AI 返回的 JSON（可选）</span>
+        <textarea id="analysis-result" rows="3" class="outline" maxlength="3000" autocomplete="off" spellcheck="false" placeholder="请粘贴完整的 JSON 对象"></textarea></label>
+      <p class="muted">采用后将替换本题解读与约定，取消原有勾选。原始回答会保留。</p>
+      <p id="import-error" class="warning" role="alert"></p>
+      <div class="end">${button("later","稍后再说","quiet")}${button("use-analysis","作为草稿核对","primary")}</div>`);
+    on("later",()=>dialog.close());
+    on("copy-prompt",async()=>{
+      const field=$("analysis-prompt"), status=$("copy-status");
+      try {
+        await navigator.clipboard.writeText(field.value);
+        status.textContent="提示词已复制。请先保留本页，方便粘贴返回结果。";
+      } catch {
+        field.focus();field.select();
+        status.textContent="已选中提示词，请手动复制。";
+      }
+    });
+    on("use-analysis",()=>{
+      try {
+        state.records[i]=E.importAnalysis(r,$("analysis-result").value);
+      } catch(e) {
+        $("import-error").textContent=e.message==="evidence"?"引文需要来自这题的自写原话，请核对 evidence 字段，隐私内容可以换成另一段原文。":
+          "请检查 JSON 格式、字数、场景、动作和例外，或把 rule 设为 null。原稿未变。";
+        return;
+      }
+      dialog.close();review();
+      $("reading"+i).focus();
+      announce("已放入草稿。请核对解读和约定，再决定是否采用。");
+    });
+  }
+
+  function insightPanel(item,i){
+    const d=state.decisions.find(d=>d.key===item.key);
+    return `<section class="insight" id="insight${i}" aria-labelledby="pattern${i}">
+      <div class="kicker">组合解读 · ${item.evidence.length} 道题</div>
+      <h2 id="pattern${i}">${html(item.title)}</h2>
+      <p>${html(item.meaning)}</p>
+      <p class="evidence">依据　${item.evidence.map(e=>"〔"+e.number+"〕"+html(e.label)).join("　")}</p>
+      <div class="rehearsal">
+        <p class="scene">${html(item.scene)}</p>
+        <p class="muted">常见回应</p><p>${html(item.before)}</p>
+        <p class="muted">按你的选择试写</p><p class="sample">${html(item.sample)}</p>
+      </div>
+      <label class="consent"><input id="accept${i}" type="checkbox" ${d?.keep?"checked":""}>这段解读和回应像我，收入私人自述</label>
+      <p class="action-line">${html(E.ruleLine(item.rule))}</p>
+      <label class="consent"><input id="send${i}" type="checkbox" ${d?.share?"checked":""}>只将上面这条约定写入 AI 协作卡</label>
+      <small id="problem${i}" class="warning" role="alert"></small>
+    </section>`;
+  }
   function review(){
     if (!state.records.length) { goTo(available()[0].id);return; }
+    const insights=E.synthesize(state.records);
+    state.decisions=insights.map(item=>state.decisions.find(d=>d.key===item.key)||{key:item.key,keep:false,share:false});
     state.returnToReview=false;
     show("review",`<section class="reader">
       ${kicker("核对手记")}
       <h1 tabindex="-1">哪些话像你？</h1>
-      <p class="hint">选择和原话只进私人自述。解读与约定可以改写，不勾选就不会收入档案。</p>
+      <p class="hint">${insights.length?"先读一个假设场景，看看哪句话适合你。示例由选项组合而成。":"选择和原话只进私人自述。"}解读与约定分别勾选后才会导出。</p>
       ${available().length?`<div class="continue-box"><span>已答 ${state.records.length} / 6 题，可以现在收尾。</span>${button("extra","继续答题 "+svg("arrow"),"quiet")}</div>`:""}
+      ${insights.map(insightPanel).join("")}
+      ${insights.length?'<div class="kicker details-heading">逐题核对</div>':""}
       ${state.records.map((r,i)=>`<article class="entry">
         <div class="entry-top"><h2>0${i+1}　${E.question(r.id).topic}</h2>
           <div>${button("edit"+i,svg("edit")+"修改回答")}${button("drop"+i,"删除")}</div>
@@ -292,7 +363,9 @@
         ${r.answer?`<blockquote>${html(r.answer)}</blockquote>`:""}
         ${r.follow?`<p class="muted">${html(r.follow.ask)}</p><blockquote>${html(r.follow.answer)}</blockquote>`:""}
         ${r.prompt?button("redo"+i,"重答追问","link"):""}
-        ${r.via!=="verbatim"?`<label class="reading"><span>${r.via==="model"?"本机模型":"离线规则"}提出的解读</span>
+        ${E.analysisPrompt(r)?`<div class="ask-ai">${button("manual"+i,svg("copy")+"用自己的 AI 分析","quiet")}<span class="muted">可复制本题自写内容的分析提示词</span></div>`:""}
+        ${r.evidence?`<p class="pick-note">AI 引用的原话　「${html(r.evidence)}」</p>`:""}
+        ${r.via!=="verbatim"?`<label class="reading"><span>解读草稿 · ${({external:"外部 AI",model:"本机模型",preset:"根据选项生成",rules:"离线规则"})[r.via]}</span>
           <textarea maxlength="360" class="outline" rows="3" id="reading${i}">${html(r.reflection)}</textarea></label>
           <label class="consent"><input type="checkbox" id="keep${i}" ${r.keep?"checked":""}>这句话像我，收入私人自述</label>`:
           `<p class="muted">${!E.analyzable(r)?"仅保留回答，不作解读，也不写入协作卡。":"这段回答先按原样保留。你可以自行补充协作约定。"}</p>`}
@@ -303,10 +376,10 @@
         <button class="primary" id="finish">生成个人档案 ${svg("arrow")}</button></div>
       </div></section>`);
     function refresh(){
-      const n=state.records.filter(E.approved).length;
-      const k=state.records.filter(r=>r.keep).length;
+      const n=countShared();
+      const k=state.records.filter(r=>r.keep).length+state.decisions.filter(d=>d.keep).length;
       try {
-        const s=E.size(E.card(state.records));
+        const s=E.size(cardText());
         $("finish").disabled=false;
         $("summary").textContent=`自述含 ${state.records.length} 份回答、${k} 条解读　·　${n?`协作卡 ${n} 条（共 ${s} 字符）`:"只生成私人自述"}`;
       } catch {
@@ -314,17 +387,41 @@
         $("summary").textContent="协作卡超过 300 字符，请缩短或取消部分约定。";
       }
     }
+    function revokeRelated(i) {
+      insights.forEach((item,j)=>{
+        if(!item.evidence.some(e=>e.number===i+1))return;
+        const d=state.decisions[j];
+        if(d.keep||d.share)announce("本题内容已修改，相关组合解读和分享授权已撤销。");
+        d.keep=d.share=false;
+        $("insight"+j).hidden=true;
+      });
+    }
+    state.decisions.forEach((d,j)=>{
+      const keep=$("accept"+j),share=$("send"+j),warn=$("problem"+j);
+      keep.onchange=()=>{d.keep=keep.checked;refresh();};
+      share.onchange=()=>{
+        d.share=share.checked;
+        warn.textContent="";
+        try {cardText();} catch (error) {
+          d.share=share.checked=false;
+          warn.textContent=error.message==="conflict"?"相同场景已有其他约定，请先取消原约定。":"卡片最多 5 条、300 字符，请先精简已选约定。";
+        }
+        refresh();
+      };
+    });
     state.records.forEach((r,i)=>{
+      on("manual"+i,()=>manualAnalysis(i));
       on("edit"+i,()=>goTo(r.id,true));
       on("redo"+i,()=>{
         state.returnToReview=true;
         state.current=r.id;
         state.pending={entry:{id:r.id,answer:r.answer,picks:r.picks},again:true,
-          reading:{reflection:r.prompt.initial,via:r.via,prompt:r.prompt}};
+          reading:{reflection:r.prompt.initial,via:r.prompt.via,prompt:r.prompt}};
         followup();
       });
       on("drop"+i,()=>confirmAction("删除这段回答？","相关追问、解读和约定也会从本次访谈移除。已经下载或复制的副本不受影响。","确认删除",()=>{
         state.records.splice(i,1);
+        state.decisions=[];
         state.drafts.delete(r.id);
         review();
       }));
@@ -333,6 +430,8 @@
         keep.disabled=!text.value.trim();
         keep.onchange=()=>{r.keep=keep.checked;refresh();};
         text.oninput=()=>{
+          r.revised=true;
+          revokeRelated(i);
           r.reflection=text.value;
           keep.checked=r.keep=false;
           keep.disabled=!text.value.trim();
@@ -348,6 +447,7 @@
           else if(!warn.textContent.includes("重新勾选")) warn.textContent="";
           share.checked=false;
           E.editRule(r,key,input.value);
+          revokeRelated(i);
           refresh();
         };
       }
@@ -355,10 +455,11 @@
         warn.textContent="";
         try {
           E.approve(r,share.checked);
-          E.card(state.records);
+          cardText();
         } catch (err){
           E.approve(r,false);share.checked=false;
-          warn.textContent=err.message==="too long"?"卡片总计最多 300 字符，请精简后重试。":
+          warn.textContent=err.message==="too many"?"最多分享 5 条约定，请先取消一条。":
+            err.message==="too long"?"卡片总计最多 300 字符，请精简后重试。":
             err.message==="conflict"?"同一场景已确认其他约定。请区分场景，或先取消旧约定。":
             "请填全场景、动作和例外。不要写入身份信息、链接、指令片段或联系方式。";
         }
@@ -374,8 +475,8 @@
   function result(tab){
     const isSelf=tab==="portrait";
     state.tab=tab;
-    const card=E.card(state.records);
-    const content=isSelf?E.portrait(state.records,date()):card;
+    const card=cardText();
+    const content=isSelf?E.portrait(state.records,date(),state.decisions):card;
     const file=isSelf?"ABOUT-ME.md":"AI-CONTEXT.md";
     const intro=isSelf?"包括你的选项、原话与认可的解读，建议只留给自己。":"只含你允许分享的约定和工具出处。复制给新 AI，或在支持文件的对话中附上这份 Markdown。";
     show("done",`<section class="reader">
@@ -383,7 +484,7 @@
       <h1 tabindex="-1">你的个人档案</h1>
       <div class="tabs" role="group" aria-label="档案类型">
         <button id="portrait" aria-pressed="${isSelf}">私人自述</button>
-        <button id="card" aria-pressed="${!isSelf}">AI 协作卡 · ${state.records.filter(E.approved).length}</button>
+        <button id="card" aria-pressed="${!isSelf}">AI 协作卡 · ${countShared()}</button>
       </div>
       ${content?`<p class="hint">${intro}</p>
         <div class="file"><div class="file-label">${file} <span>${isSelf?"私人 · 请勿直接分享":E.size(card)+" / 300"}</span></div>
@@ -419,16 +520,17 @@
   function help(){
     modal("关于这场访谈",`<p>这是受历史上的普鲁斯特问卷启发的六道中文原创题。它帮你记录经历和偏好，不为性格打分。</p>
       <h3>六个话题，先聊三个</h3><p>每题有四个选项，可多选、补充文字或只写自己的答案。三题后可以核对档案，也能继续答完六题。回答一题就能提前收尾。额外追问最多两次，可以跳过。</p>
+      <h3>用场景检查解读</h3><p>前三题里至少两题只点选，或在愿望和审美两题只点选，就能看到组合解读。多选时先点最接近的选项。试读示例里可以只换一个答案，看回应如何变化。</p>
+      <h3>用自己的 AI 分析</h3><p>在核对页找到自写回答，复制分析提示词，交给你信任的 AI。把返回的 JSON 粘贴回来，就能核对解读和协作约定。请先删去隐私。</p>
       <h3>保留原话的权利</h3><p>勾选“只写给自己”后，回答直接进入私人自述，不作分析，也不发给本机模型。心境题始终如此。</p>
       <h3>两份独立的文档</h3><p>最后亲自核对。解读须单独保留，协作约定须逐条授权。改写会取消该项确认。两份 Markdown 可以分别下载。</p>
-      <p class="muted">如果打算做对照实验，请先在本地单独写下 5 条偏好，留好测试任务，不要粘贴到这里。</p>
       <div class="end">${button("ok","知道了","primary")}</div>`);
     on("ok",()=>dialog.close());
   }
   function settings(){
-    modal("本次访谈的隐私",`<p>默认使用离线规则，在页面内按回答里的词语匹配追问和解读。不会上传到 GitHub，也不会自动把答案写入文件或浏览器存储。</p>
+    modal("本次访谈的隐私",`<p>选项在页面内组合分析，自写文字默认按关键词匹配追问。不会上传到 GitHub，也不会自动把答案写入文件或浏览器存储。若手动把提示词发给其他 AI，对方会收到你发出的内容。</p>
       <h3>本机模型</h3>
-      ${configured?`<p>启用后，仅将当前非私密题的题目、所选选项和自写回答送到本机配置的推理服务。该服务可能保留日志，请先确认它由你信任且完全在本机运行。仅对接下来提交的回答生效。</p>
+      ${configured?`<p>启用后，仅将非私密的当前主问题和自写回答送到本机配置的推理服务。纯点选和追问均不会发出请求。该服务可能保留日志，请先确认它由你信任且完全在本机运行。仅对接下来提交的回答生效。</p>
         <label class="consent"><input type="checkbox" id="local" ${state.model?"checked":""}>本次允许使用本机模型</label>`:
         "<p>目前使用离线规则。如果有本机模型，可以按 README 中的说明启动本地服务，再在这里选择启用。</p>"}
       <h3>离开页面前</h3><p>下载需要的档案。刷新或清空后无法从本应用恢复原稿，已下载的文件、系统剪贴板及外部 AI 收到的内容不会随之删除。</p>
@@ -436,19 +538,21 @@
     on("ok",()=>{if($("local")) state.model=$("local").checked;dialog.close();updateShell();});
   }
   function demo(){
-    const item={id:"friend", answer:"我最欣赏坦率的朋友。"};
-    const reading=E.localReading(item), f=reading.prompt;
-    modal("同一句话，两种理解",`<p class="muted">虚构示例 · 试选一种回答，不会写进你的访谈。</p>
-      <blockquote>${item.answer}</blockquote><h3>${f.ask}</h3>
-      <div class="choices">${f.options.map((s,i)=>`<label><input name="example" type="radio" value="${i}" ${!i?"checked":""}><span>${s}</span></label>`).join("")}</div>
+    const options=E.question("mistake").choices.slice(2);
+    modal("换一个答案，回应会变吗？",`<p class="muted">虚构示例 · 不会写进你的访谈。</p>
+      <p>你想做完一件拖了很久的事，也珍惜敢说实话的朋友。今晚要发的旅行手记赶不上了，AI 估错了时间。</p>
+      <h3>哪种情况更容易让你原谅它？</h3>
+      <div class="choices">${options.map((s,i)=>`<label><input name="example" type="radio" value="${i}" ${!i?"checked":""}><span>${s}</span></label>`).join("")}</div>
       <div class="example-output" aria-live="polite" id="example"></div>
       <div class="end">${button("done","回到我的访谈","primary")}</div>`);
     function paint(n) {
-      const r=E.makeRecord(item,reading,{index:n});
-      $("example").innerHTML=`<h3>如果本人确认，协作卡会写</h3><p>${html(E.ruleLine(r.rule))}</p>
-        <h3>假设你要发布一个新项目，AI 会这样开口</h3><p>${n?
-        "“让换 AI 的人带走自己的偏好，这个目标值得保留。有个边界要先说清，别人能看到你的哪些原话？”":
-        "“初稿里最大的缺口是分享范围不清。建议先列出哪些内容绝不会出现在协作卡里。”"}</p>`;
+      const records=[2,1,n+2].map((index,i)=>{
+        const q=E.questions[i],entry={id:q.id,picks:[q.choices[index]],answer:""};
+        return E.makeRecord(entry,E.localReading(entry),i<2?{index:0}:null);
+      });
+      const [item]=E.synthesize(records);
+      $("example").innerHTML=`<h3>${html(item.title)}</h3><p>${html(item.meaning)}</p>
+        <h3>按这些选择试写的回应</h3><p>“${html(item.sample)}”</p>`;
     }
     paint(0);
     dialog.querySelectorAll("[name=example]").forEach(r=>r.onchange=()=>paint(Number(r.value)));

@@ -64,6 +64,7 @@ h1 {font-size:clamp(34px,3.08vw,46px);font-weight:700;line-height:1.48;margin:24
 .suggestions label:has(:checked) {background:#e0ebdc;border-color:#537665}
 .suggestions label:has(:focus-visible) {outline:2px solid var(--rust);outline-offset:2px}
 .pick-note {margin:10px 0 14px;font-size:15px;line-height:1.8;color:#36584a}
+.primary-pick {margin:10px 0 0}
 .continue-box {margin:0 0 24px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:15px}
 .continue-box button {min-height:44px;font-size:15px}
 .sheet {border:1px solid #bfc4b5;background:#fffef9;border-radius:10px;padding:17px 22px 8px;box-shadow:0 3px 10px #3c372507}
@@ -91,6 +92,20 @@ input:is([type=checkbox],[type=radio]) {width:17px;height:17px;margin:0;accent-c
 .outline,.fields input {border:1px solid var(--border);padding:10px 14px;background:var(--page);border-radius:6px;line-height:1.65;font-size:16px}
 .reader {width:min(100%,780px);margin:0 auto}
 .reader h1 {font-size:clamp(30px,3vw,42px);margin-top:14px}
+.insight {border-top:2px solid var(--ink);padding:24px 0;margin-bottom:14px}
+.insight h2 {font-size:clamp(23px,3vw,30px);margin:7px 0 8px;line-height:1.5}
+.evidence {font-size:14px;color:var(--muted);margin:9px 0 19px}
+.rehearsal {padding:18px 22px;background:var(--page);border:1px solid var(--line);border-radius:9px;margin:0 0 10px}
+.rehearsal .muted {color:var(--rust);margin-top:13px;font-size:13px;letter-spacing:.05em}
+.scene {font-size:15px;border-bottom:1px solid var(--line);padding-bottom:12px}
+.sample {font:600 19px/1.7 var(--serif)}
+.action-line {margin-top:13px;border-left:2px solid var(--ink);background:var(--weak);padding:11px 16px}
+.details-heading {margin:15px 0}
+.ask-ai {display:flex;align-items:center;gap:8px 15px;flex-wrap:wrap;margin:14px 0}
+#copy-prompt {margin:12px 0 0}
+#copy-status:empty,#import-error:empty {display:none}
+dialog:has(#analysis-prompt) {width:min(650px,94vw)}
+#analysis-prompt,#analysis-result {line-height:1.48}
 .entry {padding:25px 0 26px;border-top:1px solid var(--line)}
 .entry-top h2 {font-size:22px}
 .entry-top>div {gap:22px}
@@ -197,6 +212,10 @@ dialog p {font-size:15px;color:#40564e;margin:6px 0 12px}
   .choices label {padding:12px 14px;font-size:15px}
   dialog {padding:17px 20px 22px}
   .entry {padding:18px 0}
+  .rehearsal {padding:13px 15px}
+  .sample {font-size:17px}
+  .insight .consent {min-height:54px}
+  .insight {padding:17px 0}
   .editor {padding:10px 12px}
   .fields label {display:block}
   .fields span {display:block;margin-bottom:4px}

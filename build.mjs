@@ -6,7 +6,7 @@ const quill="data:image/svg+xml,"+encodeURIComponent(await get("feather.svg"));
 let html=(await get("index.html")).replaceAll("feather.svg",quill);
 const style=await get("style.css");
 html=html.replace('<link rel="stylesheet" href="style.css">',()=>"<style>\n"+style+"\n</style>");
-for(const src of ["engine.js","lake.js","app.js"]){
+for(const src of ["patterns.js","engine.js","lake.js","app.js"]){
   const code=await get(src);
   if (/<\/script/iu.test(code)) throw Error("Cannot inline script: "+src);
   html=html.replace('  <script defer src="'+src+'"></script>',"");
