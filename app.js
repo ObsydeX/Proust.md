@@ -3,7 +3,6 @@
   const E = Proust;
   const $ = id => document.getElementById(id);
   const app = $("app"), dialog = $("dialog");
-  const configured = document.querySelector('meta[name="proust-model"]').content === "local";
   const html = s => String(s ?? "").replace(/[&<>"']/g, c => ({
     "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
   })[c]);
@@ -27,12 +26,15 @@
   const button = (id,label,style="text-button") => `<button type="button" class="${style}" id="${id}">${label}</button>`;
   const init = () => ({
     records: [], decisions: [], drafts: new Map(), asked: new Set(), current: E.questions[0].id,
-    pending: null, page: "write", returnToReview: false, model: false,
+    round: [...E.basics], skipped:new Set(), roundName:"普鲁斯特问卷", scene:null,
+    pending: null, page: "write", returnToReview: false,
     tab: "portrait", date: new Date().toLocaleDateString("zh-CN", {year:"numeric", month:"long", day:"numeric"})
   });
-  let state = init(), loading = null, noticeTimer;
+  let state = init(), noticeTimer;
   const get = id => state.records.find(r => r.id === id);
   const available = () => E.questions.filter(q => !get(q.id));
+  const remaining = () => state.round.filter(id=>!get(id)&&!state.skipped.has(id));
+  const pad = n=>String(n).padStart(2,"0");
   const dirty = () => state.records.length || [...state.drafts.values()].some(E.hasResponse);
   const scopes = () => state.records.filter(r=>r.id!==state.current && r.rule).map(r => r.rule.scope);
   const date = () => state.date;
@@ -65,10 +67,7 @@
     on("yes",()=>{dialog.close();act();});
   }
   function updateShell() {
-    $("reset").hidden=!dirty() || !!loading;
-    $("privacy-text").textContent=state.model ? "已允许本机模型整理，可随时关闭" : "回答仅留在当前页面，刷新即清空";
-    $("mode").innerHTML=`<span class="light"></span>${state.model?"本机模型":"离线模式"}`;
-    for (const id of ["help","privacy","demo","mode"]) $(id).disabled=!!loading;
+    $("reset").hidden=!dirty();
   }
   function show(page,markup,focus=true) {
     clearTimeout(noticeTimer);
@@ -83,7 +82,7 @@
     }
   }
   function step(n,max) {
-    return `<div class="steps" aria-label="第 ${n} 题，共 ${max} 题"><span>0${n}</span><div>${Array.from({length:max},(_,i)=> `<i class="${i<n?'ink':''}"></i>`).join("")}</div>0${max}</div>`;
+    return `<div class="steps" aria-label="本轮第 ${n} 题，共 ${max} 题"><span>${pad(n)}</span><div>${Array.from({length:max},(_,i)=> `<i class="${i<n?'ink':''}"></i>`).join("")}</div>${pad(max)}</div>`;
   }
   function kicker(label,n,max) {
     return `<div class="kicker"><span class="section-label"><span class="star">✳</span> ${label}</span>${n?step(n,max):""}</div>`;
@@ -93,12 +92,12 @@
     state.returnToReview=fromReview;
     state.pending=null;
     const q=E.question(id), old=get(id), d=state.drafts.get(id) || old;
-    const number=old ? state.records.indexOf(old)+1 : state.records.length+1;
-    const locked=q.id==="now";
+    const number=old ? null : state.round.length-remaining().length+1;
+    const locked=q.sensitive;
     const check=locked || d?.privateOnly;
     show("write",`<div class="spread">
       <section class="leaf">
-        ${kicker("普鲁斯特问卷　/　"+q.topic,number,E.limits.total)}
+        ${kicker((old?"修改回答":state.roundName)+"　/　"+q.topic,number,state.round.length)}
         <h1 id="prompt" tabindex="-1">${q.title.replace("\n","<br>")}</h1>
         <p class="hint" id="hint">${q.hint}</p>
         <form id="writing">
@@ -111,22 +110,22 @@
           </label>
           <div class="sheet">
             <textarea aria-label="自己的回答或补充，可不填" aria-describedby="hint" spellcheck="false" autocomplete="off" id="answer" rows="3" maxlength="${E.limits.answer}" placeholder="${q.placeholder}"></textarea>
-            <div class="sheet-foot"><label><input type="checkbox" id="private" ${check?"checked":""} ${locked?"disabled":""}>只写给自己${locked?" · 当下心境":""}</label>
+            <div class="sheet-foot"><label><input type="checkbox" id="private" ${check?"checked":""} ${locked?"disabled":""}>只写给自己${locked?" · 近期手记":""}</label>
               <span class="count" id="count"></span></div>
           </div>
           <p class="primary-pick muted" id="priority" aria-live="polite" hidden></p>
           <div class="actions">
             ${old||fromReview?button("return",svg("back")+(fromReview?"返回核对":"取消修改")):button("swap",svg("change")+"换一题")}
             <div class="push">
-              ${old?"":button("skip",available().length===1?"先收尾":"跳过")}
+              ${old?"":button("skip","跳过")}
               <button id="continue" class="primary" type="submit">${old?"确认修改":"继续"} ${svg("arrow")}</button>
             </div>
           </div>
         </form>
         <div class="under">
           ${old?"<span>改动选项、文字或隐私设置后，原有解读和分享授权会失效。</span>":state.records.length?
-            `${button("previous","修改上一题","link")}${button("early","用已答的 "+state.records.length+" 题生成档案","link")}`:
-            "<span>先答 3 题，写一张给 AI 的协作卡。</span>"}
+            `${button("previous","修改上一题","link")}${button("early","先核对已答的 "+state.records.length+" 题","link")}`:
+            "<span>先聊 7 题，再按回答追问至多 2 次。随时可以收尾。</span>"}
         </div>
       </section>${art}</div>`,focus);
 
@@ -136,7 +135,7 @@
     const sync=()=>{
       const draft={id,answer:input.value,picks:[...picks],privateOnly:$("private").checked};
       state.drafts.set(id,draft);
-      const custom=E.needsModel(draft);
+      const custom=E.hasCustomText(draft);
       const multiple=picks.size>1&&!draft.privateOnly&&!input.value.trim();
       $("primary-label").hidden=!multiple;
       const list=$("primary-pick");
@@ -149,8 +148,8 @@
       }
       $("priority").hidden=!custom && (picks.size<2 || draft.privateOnly || !!input.value.trim());
       const hint=custom
-        ? (state.model?"继续时仅将本题和自写文字送至本机模型。":"自写文字优先。核对时可复制提示词，请自己的 AI 分析。")
-        : multiple?"围绕主选项追问，其余选择也会保留。":"";
+        ? "自写文字优先。核对时可复制提示词，交给常用的 AI 分析。"
+        : multiple?"用主选项组合试读，其余选择也会保留。":"";
       if ($("priority").textContent!==hint) $("priority").textContent=hint;
       input.placeholder=picks.size?"还想说点什么？可以留空。":q.placeholder;
       $("count").textContent=input.value.length+" / "+E.limits.answer;
@@ -159,6 +158,14 @@
     };
     for(const box of app.querySelectorAll("[name=pick]")) box.onchange=()=>{
       const choice=q.choices[Number(box.value)];
+      if(box.checked && q.exclusive!==undefined){
+        for(const other of app.querySelectorAll("[name=pick]")){
+          if(other!==box && [box,other].some(b=>Number(b.value)===q.exclusive)){
+            other.checked=false;
+            picks.delete(q.choices[Number(other.value)]);
+          }
+        }
+      }
       if (box.checked) picks.add(choice); else picks.delete(choice);
       sync();
     };
@@ -181,72 +188,86 @@
     on("previous",()=>goTo(state.records.at(-1).id));
     on("return",()=>{
       state.drafts.delete(id);
-      if (fromReview || !available().length) review();
-      else goTo(available()[0].id);
+      if (fromReview) return finishRound();
+      nextTopic();
     });
     on("swap",chooseTopic);
     on("skip",()=>{
-      const list=available(), i=list.findIndex(t=>t.id===id);
-      if(list.length===1) return review();
-      goTo(list[(i+1)%list.length].id,fromReview);
+      state.skipped.add(id);
+      nextTopic();
     });
-    on("early",review);
+    on("early",finishRound);
   }
 
   function chooseTopic(){
-    modal("选一个想聊的话题",`<p>共六题，答完三题可以收尾或继续。换题会保留本次的选择和草稿。</p>
-    <div class="topics">${E.questions.map(q=>
-      `<button data-topic="${q.id}"><b>${q.topic}</b><span>${q.title.replace("\n","")}</span><small>${q.id===state.current?"当前":get(q.id)?"修改":E.hasResponse(state.drafts.get(q.id))?"草稿":"→"}</small></button>`).join("")}</div>`);
+    modal("选一个想聊的话题",`<p>换题会保留本页草稿。选本轮以外的话题，会替换当前题的位置。可以在核对页再回来补答。</p>
+    ${E.groups.map(g=>`<h3>${g.name}</h3><div class="topics">${g.ids.map(id=>{
+      const q=E.question(id);
+      return `<button data-topic="${id}"><b>${q.topic}</b><span>${q.title.replace("\n","")}</span><small>${id===state.current?"当前":get(id)?"修改":E.hasResponse(state.drafts.get(id))?"草稿":"→"}</small></button>`;
+    }).join("")}</div>`).join("")}`);
     for (const el of dialog.querySelectorAll("[data-topic]")) el.onclick=()=>{
       dialog.close();
-      goTo(el.dataset.topic,state.returnToReview);
+      const id=el.dataset.topic;
+      if(!get(id)){
+        state.skipped.delete(id);
+        if(!state.round.includes(id))state.round[state.round.indexOf(state.current)]=id;
+      }
+      goTo(id);
     };
   }
 
-  async function submit(entry) {
+  function moreTopics(){
+    const options=E.groups.map((g,i)=>{
+      const ids=g.ids.filter(id=>!get(id));
+      return {...g,i,ids,partial:ids.length<g.ids.length,private:E.question(g.ids[0]).sensitive};
+    }).filter(g=>g.ids.length).sort((a,b)=>Number(a.private)-Number(b.private)||Number(b.partial)-Number(a.partial));
+    modal("还想了解哪一面？",`<p>每次选一组，答完回到核对页。已有的选择会保留。随时可以收尾。</p>
+      <div class="extensions">${options.map(g=>`<button data-group="${g.i}">
+        <span><b>${g.name}</b><small>${g.partial?"补答":"可选"} ${g.ids.length} 题 ${svg("arrow")}</small></span>
+        <span>${g.example}</span></button>`).join("")}</div>`);
+    for(const el of dialog.querySelectorAll("[data-group]"))el.onclick=()=>{
+      const g=options.find(o=>o.i===Number(el.dataset.group));
+      dialog.close();
+      state.round=g.ids;
+      state.skipped.clear();
+      state.roundName=g.private?"私人手记":"补充访谈";
+      state.scene=g.i;
+      nextTopic();
+    };
+  }
+
+  function submit(entry) {
     const old=get(entry.id);
     if (old && old.answer===entry.answer && old.privateOnly===entry.privateOnly && JSON.stringify(old.picks)===JSON.stringify(entry.picks)) {
       state.drafts.delete(entry.id);
-      if(state.returnToReview || !available().length) review();
-      else goTo(available()[0].id);
+      if(state.returnToReview) finishRound();
+      else nextTopic();
       return;
     }
-    const canAsk=state.asked.size<E.limits.follow || state.asked.has(entry.id);
-    let reading=E.localReading(entry,scopes()), fallback=false;
-    if (state.model && E.needsModel(entry)) {
-      const ctrl=new AbortController();
-      loading=ctrl;
-      show("loading",`<div class="spread"><section class="leaf">${kicker("本机模型")}<h1 tabindex="-1">正在读这一段回答…</h1>
-        <p class="hint">只提交当前问题和回答。可随时取消，原稿仍在。</p>${button("cancel","取消，回到原稿","quiet")}</section>${art}</div>`);
-      on("cancel",()=>{loading=null;ctrl.abort();goTo(entry.id,state.returnToReview);});
-      const timer=setTimeout(()=>ctrl.abort(),32000);
-      try {
-        const res=await fetch("/read", {method:"POST",headers:{"Content-Type":"application/json","X-Proust-Mode":"local"},
-          body:JSON.stringify({id:entry.id,answer:entry.answer,canAsk}),signal:ctrl.signal});
-        if (!res.ok) throw Error("offline");
-        reading=E.validateReading(await res.json(),entry,scopes());
-        if (reading) reading.via="model";
-      } catch {
-        fallback=true;
-      } finally {
-        clearTimeout(timer);
-      }
-      if(loading!==ctrl) return;
-      loading=null;
+    save(entry,E.localReading(entry,scopes()));
+  }
+
+  function finishRound(){
+    if(!state.records.length){
+      state.skipped.clear();
+      goTo(state.round[0]);
+      announce("还没有回答。可以换一题，或只写一句自己的话。");
+      return;
     }
-    if (reading?.prompt && canAsk) {
-      state.asked.add(entry.id);
-      state.pending={entry,reading};
-      followup();
-    } else save(entry,reading ? {...reading, prompt:null} : null);
-    if(fallback) announce("本机模型未返回有效结果，这一题已按离线规则整理。");
+    const queue=E.followups(state.records,state.asked);
+    if(!queue.length)return review();
+    const {id,why}=queue[0], r=get(id);
+    state.current=id;
+    state.pending={entry:{id,answer:r.answer,picks:r.picks},why,total:state.asked.size+queue.length,
+      reading:{reflection:r.prompt.initial,via:r.via,prompt:r.prompt}};
+    followup();
   }
 
   function followup() {
-    const {entry,reading,again}=state.pending, f=reading.prompt;
-    const index=[...state.asked].indexOf(entry.id)+1;
+    const {entry,reading,again,total,why}=state.pending, f=reading.prompt;
+    const index=again?[...state.asked].indexOf(entry.id)+1:state.asked.size+1;
     show("follow",`<div class="spread"><section class="leaf">
-      ${kicker("追问　/　"+E.question(entry.id).topic,index,E.limits.follow)}
+      ${kicker((again?"重答追问":"追问")+"　/　"+E.question(entry.id).topic,index,total||state.asked.size)}
       <p class="cue">${f.via==="preset"?"从你的选择":"你提到了"}「${html(f.cue)}」${f.via==="preset"?"说起":""}</p>
       <h1 tabindex="-1" class="follow-title" id="prompt">${html(f.ask)}</h1>
       <form id="follow-form" aria-labelledby="prompt">
@@ -257,7 +278,7 @@
         <div class="actions">${button("back",svg("back")+(again?"取消重答":"改回答"))}
           <div class="push">${button("pass","跳过追问")}<button type="submit" class="primary">继续 ${svg("arrow")}</button></div>
         </div>
-        <p class="under">${again?"重答或跳过会清除这题原先的修改和授权。":(f.via==="model"?"本机模型提问":"根据回答匹配的追问")+" · 你会在核对后决定是否分享。"}</p>
+        <p class="under">${again?"重答或跳过会清除这题原先的修改和授权。":why+"。"}</p>
       </form></section>${art}</div>`);
     const form=$("follow-form"), other=$("custom");
     form.onchange=()=>{
@@ -273,28 +294,31 @@
       if (index===2&&!other.value.trim()) {other.setCustomValidity("请写下自己的想法，或跳过追问。");other.reportValidity();return;}
       save(entry,reading,{index,text:other.value});
     };
-    on("back",()=>{if(again){state.pending=null;review();}else goTo(entry.id,state.returnToReview);});
+    on("back",()=>{if(again){state.pending=null;review();}else goTo(entry.id,true);});
     on("pass",()=>save(entry,reading));
   }
 
   function save(entry,reading,reply){
+    const wasFollow=!!state.pending;
+    if(wasFollow)state.asked.add(entry.id);
     const r=E.makeRecord(entry,reading,reply);
     const n=state.records.findIndex(x=>x.id===entry.id);
     if (n===-1) state.records.push(r);
     else state.records[n]=r;
     state.pending=null;
     state.drafts.delete(entry.id);
-    if (!available().length || (n===-1 && state.records.length===E.limits.main) || state.returnToReview) review();
+    if (wasFollow || state.returnToReview) finishRound();
     else nextTopic();
   }
   function nextTopic(){
-    const list=available();
-    goTo((list.find(q=>E.hasResponse(state.drafts.get(q.id))) || list[0]).id);
+    const list=remaining();
+    if (!list.length)return finishRound();
+    goTo(list.find(id=>E.hasResponse(state.drafts.get(id))) || list[0]);
   }
 
   function approvalMessage(err){
     if(err.message==="too many")return "最多分享 5 条约定，请先取消一条。";
-    if(err.message==="too long")return "卡片总计最多 300 字符，请精简后重试。";
+    if(err.message==="too long")return "卡片总计最多 "+E.limits.card+" 字符，请精简后重试。";
     if(err.message==="conflict")return "同一场景已有不同约定，请先区分场景或取消旧约定。";
     return "请填全场景、动作和例外。不要写入身份信息、链接、指令片段或联系方式。";
   }
@@ -395,10 +419,10 @@
   function showRecord(r,i,compact){
     const q=E.question(r.id);
     const label=!E.analyzable(r)?"私人记录，展开查看":r.picks.length?r.picks.join("、"):r.answer;
-    const badge=!E.analyzable(r)?"仅供自己":E.analysisPrompt(r)?"自写回答":"已回答";
+    const badge=!E.analyzable(r)?"仅供自己":E.analysisPrompt(r)?"自写回答":r.follow?"含追问":"已回答";
     return `<article class="entry">
       <details id="record${i}" ${compact?"":"open"}>
-        <summary class="record-head"><span class="record-num">0${i+1}</span><span>${q.topic}</span>
+        <summary class="record-head"><span class="record-num">${pad(i+1)}</span><span>${q.topic}</span>
           <span class="record-title">${html(label)}</span><span class="record-type">${badge}</span></summary>
         <div class="record-body">
           <div class="entry-top"><h2>${html(q.title.replace("\n",""))}</h2>
@@ -407,10 +431,10 @@
           ${r.picks.length?`<p class="pick-note">我选了　${r.picks.map(html).join("、")}</p>`:""}
           ${r.answer?`<blockquote>${html(r.answer)}</blockquote>`:""}
           ${r.follow?`<p class="muted">${html(r.follow.ask)}</p><blockquote>${html(r.follow.answer)}</blockquote>`:""}
-          ${r.prompt?button("redo"+i,"重答追问","link"):""}
+          ${r.prompt && state.asked.has(r.id)?button("redo"+i,r.follow?"重答追问":"补答追问","link"):""}
           ${E.analysisPrompt(r)?`<div class="ask-ai">${button("manual"+i,svg("copy")+"用自己的 AI 分析","quiet")}<span class="muted">先检查本题文字，再复制提示词</span></div>`:""}
           ${r.evidence?`<p class="pick-note">AI 引用的原话　「${html(r.evidence)}」</p>`:""}
-          ${r.via!=="verbatim"?`<label class="reading"><span>解读草稿 · ${({external:"外部 AI",model:"本机模型",preset:"根据选项生成",rules:"离线规则"})[r.via]}</span>
+          ${r.via!=="verbatim"?`<label class="reading"><span>解读草稿 · ${({external:"外部 AI",preset:"根据选项生成",rules:"根据自写线索整理"})[r.via]}</span>
             <textarea maxlength="360" class="outline" rows="3" id="reading${i}">${html(r.reflection)}</textarea></label>
             <label class="consent"><input type="checkbox" id="keep${i}" ${r.keep?"checked":""}>这句话像我，收入私人自述</label>`:
             `<p class="muted">${!E.analyzable(r)?"仅保留回答，不作解读，也不写入协作卡。":"这段回答先按原样保留。你可以自行补充协作约定。"}</p>`}
@@ -420,35 +444,61 @@
     </article>`;
   }
   function review(){
-    if (!state.records.length) { goTo(available()[0].id);return; }
+    if (!state.records.length) {
+      state.round=[...E.basics];state.roundName="普鲁斯特问卷";state.skipped.clear();state.asked.clear();
+      goTo(state.round[0]);return;
+    }
     const insights=E.synthesize(state.records);
+    const topics=insights.map(item=>E.groups.findIndex(g=>g.ids.includes(item.group)));
     state.decisions=insights.map(item=>state.decisions.find(d=>d.key===item.key)||E.choose(item,null,Math.random()<.5));
     state.returnToReview=false;
     show("review",`<section class="reader review">
       <div class="review-intro">${kicker("核对手记　/　已答 "+state.records.length+" 题")}
         ${available().length?button("extra","继续答题 "+svg("arrow"),"link"):""}</div>
       <h1 tabindex="-1">${insights.length?"你更想收到哪条回复？":"哪些话像你？"}</h1>
-      <p class="hint">${insights.length?"点选一条，看看它会变成什么约定。":"逐条核对回答和解读。"}勾选后才会写入 AI 协作卡。</p>
+      <p class="hint">${insights.length?"先看画线处的差别，选更合适的回应。":"逐条核对回答和解读。"}勾选后才会写入 AI 协作卡。</p>
+      <div class="scenes" id="scenes" role="group" aria-label="选择试读场景" hidden>
+        ${topics.map((g,i)=>`<button id="scene${i}" aria-controls="insight${i}" type="button">${E.groups[g].name}<span class="tick" hidden>${svg("check")}<span class="sr">已选择</span></span></button>`).join("")}
+      </div>
       ${insights.map(insightPanel).join("")}
-      ${insights.length?'<div class="kicker details-heading">逐题核对</div>':""}
+      ${insights.length?'<div class="kicker details-heading">逐题核对 · 解读与原话</div>':""}
       ${state.records.map((r,i)=>showRecord(r,i,!E.analyzable(r)||insights.length&&!E.analysisPrompt(r))).join("")}
       <div class="review-foot">
         <div id="summary" role="status"></div>
         <div class="actions">${button("view-card","预览协作卡","quiet")}
         <button class="primary" id="finish"><span id="finish-name">预览档案</span> ${svg("arrow")}</button></div>
       </div></section>`);
+    const invalid=new Set();
+    function switchScene(n){
+      if(!topics.length)return;
+      if(n<0 || invalid.has(n))n=topics.findIndex((_,i)=>!invalid.has(i));
+      state.scene=topics[n];
+      $("scenes").hidden=topics.length-invalid.size<2;
+      topics.forEach((g,i)=>{
+        $("scene"+i).hidden=invalid.has(i);
+        $("scene"+i).setAttribute("aria-pressed",String(i===n));
+        $("insight"+i).hidden=i!==n;
+      });
+      if(n===-1){
+        app.querySelector("h1").textContent="哪些话像你？";
+        app.querySelector(".review .hint").textContent="逐条核对回答和解读。勾选后才会写入 AI 协作卡。";
+      }
+    }
+    topics.forEach((_,i)=>on("scene"+i,()=>switchScene(i)));
+    switchScene(topics.indexOf(state.scene));
     function refresh(){
       const n=countShared();
+      state.decisions.forEach((d,i)=>$("scene"+i).querySelector(".tick").hidden=!d.variant);
       const k=state.records.filter(r=>r.keep).length+state.decisions.filter(d=>d.keep).length;
       try {
         const s=E.size(cardText());
         $("finish").disabled=false;
         $("view-card").hidden=!n;
         $("finish-name").textContent=n?"预览自述":"预览档案";
-        $("summary").innerHTML=`<strong>${n?`协作卡 · ${n} 条`:"仅私人自述"}</strong><small>${n?`${s} / 300 字符`:`${state.records.length} 份回答 · ${k} 条解读`}</small>`;
+        $("summary").innerHTML=`<strong>${n?`协作卡 · ${n} 条`:"仅私人自述"}</strong><small>${n?`${s} / ${E.limits.card} 字符`:`${state.records.length} 份回答 · ${k} 条解读`}</small>`;
       } catch {
         $("finish").disabled=true;
-        $("summary").textContent="协作卡超过 300 字符，请缩短或取消部分约定。";
+        $("summary").textContent="请缩短或取消部分约定。";
       }
     }
     function revokeRelated(i) {
@@ -457,8 +507,9 @@
         const d=state.decisions[j];
         if(d.keep||d.share)announce("本题内容已修改，相关组合解读和分享授权已撤销。");
         d.keep=d.share=false;
-        $("insight"+j).hidden=true;
+        invalid.add(j);
       });
+      switchScene(topics.indexOf(state.scene));
     }
     function mountDecision(item,i) {
       const d=state.decisions[i], root=$("choice"+i);
@@ -566,7 +617,7 @@
       };
     });
     refresh();
-    on("extra",nextTopic);
+    on("extra",moreTopics);
     on("view-card",()=>result("card"));
     on("finish",()=>result("portrait"));
   }
@@ -607,7 +658,7 @@
       </div>
       ${content?`<p class="hint">${intro}</p>
         <div class="file">
-          <div class="file-label"><span class="filename">${file}</span><span>${isSelf?"私人留存":E.size(card)+" / 300"}</span>
+          <div class="file-label"><span class="filename">${file}</span><span>${isSelf?"私人留存":E.size(card)+" / "+E.limits.card}</span>
             <button class="link" id="raw" aria-pressed="false">查看原文</button></div>
           <div class="paper" id="reading-page" role="region" aria-label="排版预览">${readingView(content)}</div>
           <pre hidden tabindex="0" id="preview" aria-label="Markdown 原文">${html(content)}</pre></div>
@@ -648,24 +699,21 @@
   }
 
   function help(){
-    modal("关于这场访谈",`<p>这是受历史上的普鲁斯特问卷启发的六道中文原创题。它帮你记录经历和偏好，不为性格打分。</p>
-      <h3>六个话题，先聊三个</h3><p>每题有四个选项，可多选、补充文字或只写自己的答案。三题后可以核对档案，也能继续答完六题。回答一题就能提前收尾。额外追问最多两次，可以跳过。</p>
-      <h3>用场景检查解读</h3><p>在幸福、友谊、宽容中至少有两题只点选，或在愿望和审美两题只点选，就能试读两种回复。多选时可指定一个主要选项。回复中画线的地方是两种做法的区别。两种都不合适，就写一句自己的约定。</p>
+    modal("关于这场访谈",`<p>从普鲁斯特问卷出发，用日常经历写一份给 AI 的相处指南。题目均为原创，不作人格打分或心理诊断。</p>
+      <h3>先聊 7 题，再追问最多 2 次</h3><p>可多选，也能自写。先聊相处、学习和取舍，再根据整轮回答挑选追问。可跳过，也可提前核对。想再深入时，按组补答，无须做完所有题。</p>
+      <h3>用场景检查解读</h3><p>同组中至少两题只点选，就能对照试读两种回复。多选时可指定主选项。画线处是两种做法的区别。两种都不合适，就写自己的约定。</p>
       <h3>用自己的 AI 分析</h3><p>在核对页找到自写回答，复制分析提示词，交给你信任的 AI。把返回的 JSON 粘贴回来，就能核对解读和协作约定。请先删去隐私。</p>
-      <h3>保留原话的权利</h3><p>勾选“只写给自己”后，回答直接进入私人自述，不作分析，也不发给本机模型。心境题始终如此。</p>
+      <h3>保留原话的权利</h3><p>勾选“只写给自己”后，回答只进私人自述，不作分析，也不会进入提示词。近期手记始终如此。</p>
       <h3>两份独立的文档</h3><p>最后亲自核对。解读须单独保留，协作约定须逐条授权。改写会取消该项确认。两份 Markdown 可以分别下载。</p>
-      <div class="end">${button("ok","知道了","primary")}</div>`);
+      <div class="end"><a class="link" href="${E.repository}/blob/main/docs/questionnaire.md" target="_blank" rel="noopener noreferrer">题目设计与来源 ↗</a>${button("ok","知道了","primary")}</div>`);
     on("ok",()=>dialog.close());
   }
   function settings(){
-    modal("本次访谈的隐私",`<p>选项在页面内组合分析，自写文字默认按关键词匹配追问。不会上传到 GitHub，也不会自动把答案写入文件或浏览器存储。若手动把提示词发给其他 AI，对方会收到你发出的内容。</p>
-      <h3>本机模型</h3>
-      ${configured?`<p>启用后，仅将非私密的当前主问题和自写回答送到本机配置的推理服务。纯点选和追问均不会发出请求。该服务可能保留日志，请先确认它由你信任且完全在本机运行。仅对接下来提交的回答生效。</p>
-        <label class="consent"><input type="checkbox" id="local" ${state.model?"checked":""}>本次允许使用本机模型</label>`:
-        "<p>目前使用离线规则。如果有本机模型，可以按 README 中的说明启动本地服务，再在这里选择启用。</p>"}
-      <h3>离开页面前</h3><p>下载需要的档案。刷新或清空后无法从本应用恢复原稿，已下载的文件、系统剪贴板及外部 AI 收到的内容不会随之删除。</p>
-      <div class="end">${button("ok","完成","primary")}</div>`);
-    on("ok",()=>{if($("local")) state.model=$("local").checked;dialog.close();updateShell();$("answer")?.dispatchEvent(new Event("input"));});
+    modal("本次访谈的隐私",`<p>选择、文字和档案都在当前页面内处理。网页不会上传回答、调用 AI 服务，或把草稿写入浏览器存储。</p>
+      <h3>交给常用的 AI</h3><p>如需分析自写内容，可以在核对页复制提示词。只有你自己粘贴并发送后，对方才会收到这段文字。请先删去姓名、联系方式和不想分享的细节。</p>
+      <h3>离开页面前</h3><p>刷新或清空后无法恢复原稿，请先下载想保留的文件。清空不会删除已下载的文档、剪贴板或你发给其他服务的内容。</p>
+      <div class="end">${button("ok","知道了","primary")}</div>`);
+    on("ok",()=>dialog.close());
   }
   function demo(){
     const options=E.question("mistake").choices.slice(2);
@@ -690,7 +738,6 @@
   }
   on("demo",demo);
   on("help",help);
-  on("mode",settings);
   on("privacy",settings);
   on("reset",()=>confirmAction("清空本次访谈？","回答、草稿、解读和授权将从页面中移除，已下载的文档不会改变。","清空重来",()=>{
     state=init();

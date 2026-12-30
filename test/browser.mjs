@@ -1,14 +1,13 @@
 // Synthetic answers only. Browser captures stay in ignored .qa/.
 import assert from "node:assert/strict";
 import {mkdir, readFile, writeFile} from "node:fs/promises";
-import {createServer} from "node:http";
 import {chromium} from "playwright-core";
 import {makeServer} from "../server.mjs";
 
 await mkdir(".qa",{recursive:true});
 const indexUrl=new URL("../index.html",import.meta.url).href;
 const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL || "chrome", headless:true});
-const issues=[], audits=[], calls=[], metrics=[];
+const issues=[], audits=[], metrics=[];
 const sizes=[[1440,900],[768,1024],[375,812]];
 async function session(width,height,url=indexUrl) {
   const p=await browser.newPage({viewport:{width,height},reducedMotion:"reduce",acceptDownloads:true});
@@ -86,7 +85,7 @@ async function mainPath(width,height) {
   assert.notEqual(await read("#example"),a);
   await p.keyboard.press("Escape");
   await click("#help"); await click("#ok");
-  await click("#privacy"); assert.equal(await p.locator("#local").count(),0);await click("#ok");
+  await click("#privacy"); assert.match(await read("dialog"),/不会上传/);await click("#ok");
   await p.fill("#answer","   ");await click("#continue");
   assert.equal(await p.locator("#answer").evaluate(e=>e.validity.valid),false);
   await p.fill("#answer","把拖了两周的小项目发布出去，哪怕只有一个人用。");
@@ -95,17 +94,18 @@ async function mainPath(width,height) {
   await click("[data-topic=friend]");
   await p.fill("#answer","我最欣赏坦率的朋友。");
   await p.keyboard.press("Control+Enter");
+  assert.match(await p.inputValue("#answer"),/小项目/);
+  await click("#continue");
+  assert.match(await read("#prompt"),/错误/);
+  await p.fill("#answer","保密字串 </textarea><img onerror=alert(1)> 原谅主动承认错误的人。");
+  await p.check("#private");await click("#continue");
+  await click("#early");
   assert.match(await read("#prompt"),/初稿/);
   await shot(p,"follow",true);
   await click("[name=reply][value='1']");
   await click("#follow-form .primary");
-  assert.match(await p.inputValue("#answer"),/小项目/);
-  await click("#continue");
   assert.match(await read("#prompt"),/时间/);
   await click("[name=reply][value='0']");await click("#follow-form .primary");
-  assert.match(await read("#prompt"),/错误/);
-  await p.fill("#answer","保密字串 </textarea><img onerror=alert(1)> 原谅主动承认错误的人。");
-  await p.check("#private");await click("#continue");
   assert.equal(await p.locator(".entry").count(),3);
   assert.equal(await p.locator("#share2").count(),0);
   assert.equal(await p.locator("article img").count(),0);
@@ -158,54 +158,86 @@ async function picksOnly(){
   assert.equal(await p.inputValue("#answer"),"想保留的草稿");
   await p.fill("#answer","");
   await shot(p,"picks",true);
-  for(let i=0;i<6;i++) {
-    if(i===3) {
-      assert.equal(await p.locator("article").count(),3);
-      await p.click("#extra");
-    }
+  for(let i=0;i<7;i++) {
+    assert.equal(await p.locator("#follow-form").count(),0);
+    if(i===5) {assert.equal(await p.locator("[name=pick]").count(),6);await shot(p,"role",true);}
     if(i) await pick(1).check();
     assert.equal(await p.inputValue("#answer"),"");
     await p.click("#continue");
-    if(i<2) {
-      await p.check("[name=reply][value='0']");
-      await p.click("#follow-form .primary");
-    }
   }
-  assert.equal(await p.locator("article").count(),6);
-  assert.equal(await p.locator(".pick-note").count(),6);
+  for (let i=0;i<2;i++){
+    assert.match(await p.innerText(".section-label"),i?/取舍/:/幸福/);
+    await p.check("[name=reply][value='0']");
+    await p.click("#follow-form .primary");
+  }
+  assert.equal(await p.locator(".entry").count(),7);
+  assert.equal(await p.locator(".insight").count(),3);
+  await shot(p,"round",true);
+  for(const [group,count] of [[3,2],[4,2],[5,3]]){
+    await p.click("#extra");
+    if(group===3)await shot(p,"extensions",true);
+    await p.click("[data-group='"+group+"']");
+    for(let i=0;i<count;i++){
+      if(group===5){
+        assert(await p.isDisabled("#private")&&await p.isChecked("#private"));
+        if(i<2){await pick(4).check();await pick(0).check();assert(!await pick(4).isChecked());}
+      }
+      await pick(1).check();
+      await p.click("#continue");
+    }
+    assert(await p.isVisible("#finish"));
+  }
+  assert.equal(await p.locator("article").count(),14);
+  assert.equal(await p.locator(".pick-note").count(),14);
+  assert.equal(await p.locator(".insight").count(),5);
+  assert.equal(await p.locator(".insight:visible").count(),1);
+  assert.equal(await p.textContent("#record9 .record-num"),"10");
+  for(let j=0;j<5;j++){
+    await p.click("#scene"+j);
+    await p.check("[name=pair"+j+"][value=base]");
+    await p.check("#send"+j);
+  }
+  await p.click("#view-card");
+  const full=await download(p,"AI-CONTEXT.md");
+  assert.equal(full.match(/^- /gm).length,5);
+  assert(!/惦记|关系的变化|尽兴|过去两周/.test(full));
+  await p.click("#adjust");
+  for(let j=0;j<5;j++){await p.click("#scene"+j);await p.uncheck("#send"+j);}
   assert(!await p.isVisible("#extra"));
-  assert(!await p.isVisible("#share5"));
+  assert.equal(await p.locator("#share11,#share12,#share13").count(),0);
   await p.click("#record0>summary");
   await p.check("#share0");
   await p.click("#edit0");await pick(0).uncheck();await p.click("#continue");
-  await p.click("#pass");
-  assert.equal(await p.locator("article").count(),6);
+  assert.equal(await p.locator("article").count(),14);
   assert(!await p.isChecked("#share0"));
-  await p.click("#record1>summary");
-  await p.check("#share1");await p.click("#finish");
+  await p.click("#record6>summary");
+  await p.check("#share6");await p.click("#finish");
   const doc=await download(p,"ABOUT-ME.md");
   assert(!doc.includes("一个人散步")&&!doc.includes("想保留的草稿"));
-  assert.equal(doc.match(/我选择的选项/g).length,6);
+  assert.equal(doc.match(/我选择的选项/g).length,14);
   assert(doc.endsWith("(https://github.com/ObsydeX/Proust.md)"));
   await p.click("#card");
   const text=await download(p,"AI-CONTEXT.md");
   assert(text.endsWith("(https://github.com/ObsydeX/Proust.md)")&&!text.includes("敢对我说实话"));
   await p.close();
-  console.log("six topics without typing, review, attribution and revoked selection passed");
+  console.log("7 + 2, optional groups, 5 approved scenes, attribution, revoked selection and private notes passed");
 }
 
 async function edges(){
   const p=await session(375,812);
   await p.click("#skip");
   await p.fill("#answer","我最在意坦率。");await p.click("#continue");
+  await p.click("#early");
   await p.click("#back");assert.match(await p.inputValue("#answer"),/坦率/);
   await p.click("#continue");await p.check("[name=reply][value='2']");
   await p.fill("#custom","先问我这次是否只想听优点");
   await p.click("#follow-form .primary");
-  await p.click("#early");assert.equal(await p.inputValue("#action0"),"先问我这次是否只想听优点");
+  assert.equal(await p.inputValue("#action0"),"先问我这次是否只想听优点");
   await p.click("#extra");
-  await p.fill("#answer","一个人散步");await p.click("#continue");await p.click("#pass");
+  await p.click("[data-group='0']");
+  await p.fill("#answer","一个人散步");await p.click("#continue");
   await p.fill("#answer","主动道歉"+"x".repeat(1196));await p.click("#continue");
+  await p.click("#pass");
   assert.equal(await p.locator(".entry").count(),3);
   await shot(p,"long");
   await p.click("#drop0");await p.click("#yes");
@@ -227,9 +259,9 @@ async function portablePath(){
   await p.click("#skip");
   await p.fill("#answer","我喜欢真诚的朋友");
   await p.click("#continue");
+  await p.click("#early");
   await p.check("[name=reply][value='1']");
   await p.click("#follow-form .primary");
-  await p.click("#early");
   await p.check("#keep0");
   await p.check("#share0");
   await p.click("#finish");
@@ -265,8 +297,9 @@ async function pagesPath(){
   }
   const loaded=requests.length;
   await p.check("[name=pick][value='0']");await p.click("#continue");
+  await p.click("#early");
   await p.check("[name=reply][value='0']");await p.click("#follow-form .primary");
-  await p.click("#early");await p.check("#share0");await p.click("#finish");
+  await p.check("#share0");await p.click("#finish");
   assert.match(await download(p,"ABOUT-ME.md"),/一个人散步/);
   await p.click("#card");
   assert(!/一个人散步/.test(await download(p,"AI-CONTEXT.md")));
@@ -277,11 +310,12 @@ async function pagesPath(){
 
 async function profilesPath(width,height) {
   const p=await session(width,height);
-  for(const [i,index] of [2,1,2].entries()){
+  for(const index of [2,1,2]){
     await p.check("[name=pick][value='"+index+"']");await p.click("#continue");
-    if(i<2) {
-      await p.check("[name=reply][value='0']");await p.click("#follow-form .primary");
-    }
+  }
+  await p.click("#early");
+  for(let i=0;i<2;i++){
+    await p.check("[name=reply][value='0']");await p.click("#follow-form .primary");
   }
   await shot(p,"combo",true);
   assert(await p.evaluate(()=>document.querySelector("#finish").getBoundingClientRect().bottom<=innerHeight+1));
@@ -341,8 +375,8 @@ async function manualPath() {
   await p.check("[name=pick][value='1']");
   await p.fill("#answer","我珍惜能留三分钟让我把话说完的人。");
   await p.click("#continue");
-  if(await p.isVisible("#pass"))await p.click("#pass");
   await p.click("#early");
+  if(await p.isVisible("#pass"))await p.click("#pass");
   assert.equal(await p.locator("#manual0").count(),0);
   await p.click("#manual1");
   await shot(p,"manual",true);
@@ -375,11 +409,13 @@ async function priorityPath(){
   await p.check("[name=pick][value='0']");await p.check("[name=pick][value='2']");
   await p.selectOption("#primary-pick","做完一件拖了很久的事");
   await shot(p,"priority",true);
-  await p.click("#continue");assert.match(await p.innerText("#prompt"),/只够做一半/);
+  await p.click("#continue");
+  await p.check("[name=pick][value='2']");await p.click("#continue");
+  await p.click("#early");assert.match(await p.innerText("#prompt"),/只够做一半/);
   await p.click("#back");assert.equal(await p.inputValue("#primary-pick"),"做完一件拖了很久的事");
   await p.click("#continue");await p.click("#pass");
-  await p.check("[name=pick][value='2']");await p.click("#continue");await p.click("#pass");
-  await p.click("#early");await p.check("[name=pair0][value=contrast]");
+  await p.click("#pass");
+  await p.check("[name=pair0][value=contrast]");
   await p.check("#send0");await shot(p,"compact",true);
   await p.click("#view-card");await shot(p,"result",true);
   assert((await download(p,"AI-CONTEXT.md")).includes("确认不能妥协的标准"));
@@ -387,52 +423,27 @@ async function priorityPath(){
   console.log("primary preference, backtracking and compact preview passed");
 }
 
-async function modelPath(){
-  let mode="ok";
-  const mock=createServer(async(req,res)=>{
-    let body="";
-    for await (const chunk of req) body+=chunk;
-    calls.push(JSON.parse(JSON.parse(body).messages[1].content));
-    if(mode==="slow")return;
-    const obj={reflection:"我喜欢为故事画插图。",prompt:{
-      cue:"插图",ask:"开始画插图时，我应该怎么帮你？",scope:"构思插图",
-      options:["先给构图建议","先确定配色"],except:"定稿后只改细节"
-    },approval:"not allowed"};
-    res.end(JSON.stringify({choices:[{message:{content:mode==="ok"?JSON.stringify(obj):"bad"}}]}));
-  });
-  const base=await listen(mock);
-  const server=makeServer({model:"fixture",base:base+"/v1",timeout:1600});
+async function staticPath(){
+  const server=makeServer();
   const url=await listen(server);
   try {
-    const p=await session(1440,900,url);
-    await p.click("#mode");await p.check("#local");await p.click("#ok");
-    const rejected=await p.evaluate(async()=>(await fetch("/read",{method:"POST",headers:{"Content-Type":"application/json","X-Proust-Mode":"local"},
-      body:JSON.stringify({id:"afternoon",picks:["一个人散步"],answer:"",canAsk:true})})).status);
-    assert.equal(rejected,400);
-    await p.check("[name=pick][value='0']");await p.click("#continue");
-    await p.waitForSelector("#pass");assert.equal(calls.length,0);
-    await p.click("#back");
+    const p=await session(375,812,url);
+    const network=[];
+    p.on("request",r=>{if(/^https?:/.test(r.url()))network.push(r.url());});
+    assert.equal(await p.locator("footer button:visible").count(),1);
+    await p.click("#privacy");await p.click("#ok");
     await p.fill("#answer","我喜欢给故事创作插图。");await p.click("#continue");
-    assert.match(await p.textContent("#prompt"),/画插图/);
-    assert.equal(calls.length,1);assert(!("picks" in calls[0]));
-    await p.check("[value='0']");await p.click("#follow-form .primary");
-    await p.fill("#answer","秘密不能到模型");await p.check("#private");await p.click("#continue");
-    assert.equal(calls.length,1);
-    mode="slow";await p.fill("#answer","喜欢主动承认错误的人");await p.click("#continue");
-    await p.waitForSelector("#cancel");await shot(p,"loading");await p.click("#cancel");
-    assert.match(await p.inputValue("#answer"),/主动承认/);
-    mode="bad";await p.click("#continue");
-    await p.waitForSelector("#pass");
-    assert.match(await p.textContent("#notice"),/离线规则/);
-    await shot(p,"fallback");await p.click("#pass");
-    assert(!await p.isChecked("#share0"));await p.check("#share0");await p.click("#finish");await p.click("#card");
-    const card=await p.textContent("#preview");
-    assert.match(card,/构图/);assert(!/秘密/.test(card));
-    assert(!JSON.stringify(calls).includes("秘密"));
+    await p.fill("#answer","私密的原话");await p.check("#private");await p.click("#continue");
+    await p.click("#early");await p.click("#pass");
+    await p.click("#manual0");
+    assert(!/私密/.test(await p.inputValue("#analysis-prompt")));
+    await p.click("#later");await p.click("#finish");
+    assert.match(await download(p,"ABOUT-ME.md"),/私密的原话/);
+    assert.deepEqual(network,[]);
     await p.close();
-    console.log("stubbed inference, opt-in, private bypass, cancellation, fallback passed");
+    console.log("read-only preview, private bypass and no interview requests passed");
   } finally {
-    for(const srv of [server,mock]) {srv.close();srv.closeAllConnections();}
+    server.close();server.closeAllConnections();
   }
 }
 try {
@@ -445,7 +456,7 @@ try {
   await profilesPath(1440,900);
   await manualPath();
   await priorityPath();
-  await modelPath();
+  await staticPath();
   console.log("local metrics (ms, CLS, max observed event ms)",metrics);
   assert.deepEqual(issues,[]);
   assert(audits.every(a=>!a.fail.length),"Axe findings, see .qa/audit.json");

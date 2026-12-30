@@ -4,7 +4,7 @@ const Proust = (() => {
   "use strict";
   const patterns = typeof module!=="undefined" ? require("./patterns.js") : ProustPatterns;
 
-  // Original prompts inspired by the Kolb-Proust archive, not a scored test.
+  // Original interview prompts. See docs/questionnaire.md for sources and boundaries.
   const questions = [
     {
       id: "afternoon", topic: "幸福", title: "怎样度过一个下午，\n你会觉得这一天很值得？",
@@ -31,6 +31,54 @@ const Proust = (() => {
       demo: "我能原谅犯错后主动承认、愿意补救的人。"
     },
     {
+      id: "learn", topic: "入门", title: "遇到一门陌生的手艺，\n你会从哪里学起？",
+      hint: "想想最近一次从零开始学东西的情形。可以多选。",
+      choices: ["看人完整做一遍", "先弄懂背后的道理", "拿材料试一试", "带着问题请教别人"],
+      placeholder: "上次学一件新事，我先……",
+      lead: "陌生事物的入口",
+      demo: "我学会冲咖啡，是从观察别人怎么做开始的。"
+    },
+    {
+      id: "change", topic: "应变", title: "留给爱好的时间减半，\n你会怎样改计划？",
+      hint: "比如练琴、画画或跑步。选你真会做的，也可以自己写。",
+      choices: ["把原计划缩成几步", "只练最难的地方", "做点最有兴致的", "改天再完整地做"],
+      placeholder: "上一次时间不够，我决定……",
+      lead: "计划被打乱时的选择",
+      demo: "我会从计划里挑一件最想练好的事。"
+    },
+    {
+      id: "role", topic: "兴趣", title: "一起开一家小书店，\n你最想负责哪件事？",
+      hint: "有人教你，也不用考虑报酬。可以多选。",
+      choices: ["动手搭书架", "研究读者爱看什么", "设计橱窗", "陪孩子读书", "说服邻居来合办", "整理借阅目录"],
+      placeholder: "哪怕还不会，我也想试试……",
+      lead: "我会主动接手的事",
+      demo: "我想学会做木架，留一格专门放绘本。"
+    },
+    {
+      id: "value", topic: "取舍", title: "给小书店的预算砍半，\n你最想保住什么？",
+      hint: "每留下一样，就有别的要搁置。多选时请挑出最重要的一项。",
+      choices: ["让每个人都能借书", "能再撑三个月的余钱", "自己选书的自由", "让人愿意久坐的角落"],
+      placeholder: "哪怕暂时放弃别的，我也想留下……",
+      lead: "资源有限时想守住的东西",
+      demo: "我看重独立选书的空间。"
+    },
+    {
+      id: "signal", topic: "察觉", title: "一向健谈的人沉默了，\n你会先留意什么？",
+      hint: "想起一次谈话突然停下来的时刻。不必猜对方在想什么。",
+      choices: ["之前说到了哪句话", "和平常有什么不同", "周围发生了什么", "我自己有什么感受"],
+      placeholder: "那一刻，我先注意到……",
+      lead: "我如何理解模糊的信号",
+      demo: "我会回想刚才说了什么，也想听听对方怎么说。"
+    },
+    {
+      id: "reply", topic: "回应", title: "正生气时收到一条消息，\n什么能帮你想好怎么回？",
+      hint: "想想上次真正有用的做法。可以多选，也能只写自己的办法。",
+      choices: ["先离开屏幕一会儿", "说清自己在意什么", "试着换个角度读", "先写一版不发出去"],
+      placeholder: "上一次我没有立刻回复，是因为……",
+      lead: "带着情绪时怎样回应",
+      demo: "散步回来，我才知道自己想说什么。"
+    },
+    {
       id: "gift", topic: "愿望", title: "如果能借来一种本领，\n你会用它做什么？",
       hint: "选几个想试的方向，或写下你最先想到的愿望。",
       choices: ["用音乐记录心情", "用另一种语言旅行", "读懂别人的情绪", "把点子做成作品"],
@@ -47,7 +95,23 @@ const Proust = (() => {
       demo: "爷爷留下的几张手稿，涂改的笔迹比誊清的字更像他。"
     },
     {
-      id: "now", topic: "此刻", title: "最近，什么事让你希望\n别人过阵子再问？",
+      id: "load", topic: "负担", sensitive: true, exclusive: 4, title: "过去两周，有什么\n让平常的小事变费力？",
+      hint: "只记这段时间的情形。可以跳过，回答仅收入私人自述。",
+      choices: ["提不起兴致", "心里总惦记一件事", "身体不太舒服", "事情一件接一件", "和平时差不多"],
+      placeholder: "有件往常容易的事，这次……",
+      lead: "过去两周的负担",
+      demo: "最近搬家，心里一直惦记没收好的箱子。"
+    },
+    {
+      id: "restore", topic: "活力", sensitive: true, exclusive: 4, title: "过去两周，哪个瞬间\n让你觉得有了点精神？",
+      hint: "一点小事也算。可以跳过，回答仅收入私人自述。",
+      choices: ["睡醒后觉得轻松", "和人聊得尽兴", "对一件事来了兴趣", "安静地待了一会儿", "暂时想不起来"],
+      placeholder: "那一刻，我在……",
+      lead: "过去两周有精神的时刻",
+      demo: "赶完一份稿子，出门见到第一朵春花。"
+    },
+    {
+      id: "now", topic: "此刻", sensitive: true, title: "最近，什么事让你希望\n别人过阵子再问？",
       hint: "可以多选或自己写。这里只记录当下，不做分析。",
       choices: ["工作的下一步", "一段关系的变化", "还没定的计划", "想留给自己的心事"],
       placeholder: "这段时间，我希望……",
@@ -55,7 +119,16 @@ const Proust = (() => {
       demo: "最近写东西有点累，想等下周再聊进度。"
     }
   ];
-  const limits = Object.freeze({ main: 3, total: questions.length, follow: 2, answer: 1200, rules: 5, card: 300 });
+  const groups = [
+    {name:"信任与补救",ids:["afternoon","friend","mistake"],example:"计划要延期，怎样交代和补救"},
+    {name:"学习与应变",ids:["learn","change"],example:"练习时间不够时，怎样帮你入门"},
+    {name:"兴趣与取舍",ids:["role","value"],example:"资源有限时，怎样分工和取舍"},
+    {name:"理解与回应",ids:["signal","reply"],example:"消息让人不舒服，怎样斟酌回复"},
+    {name:"创作与审美",ids:["gift","taste"],example:"打磨作品时，什么值得保留"},
+    {name:"近期手记",ids:["load","restore","now"],example:"仅留在私人自述，不作解读"}
+  ];
+  const basics=groups.slice(0,3).flatMap(g=>g.ids);
+  const limits = Object.freeze({ main: basics.length, total: questions.length, follow: 2, answer: 1200, rules: 5, card: 420 });
   const repository = "https://github.com/ObsydeX/Proust.md";
   const attribution = "\n\n---\n\n生成工具：[Proust.md](" + repository + ")";
   const question = id => questions.find(q => q.id === id);
@@ -65,6 +138,7 @@ const Proust = (() => {
   function validPicks(id, picks = []) {
     const q = question(id);
     return !!q && Array.isArray(picks) && picks.length <= q.choices.length &&
+      !(picks.length>1 && picks.includes(q.choices[q.exclusive])) &&
       new Set(picks).size === picks.length && picks.every(p => q.choices.includes(p));
   }
 
@@ -126,12 +200,12 @@ const Proust = (() => {
   const explicit = /(?:希望|请|以后|每次|总是).{0,9}(?:你|AI|助手).{0,8}(?:先|不要|别|直接|只|总是|应该|帮)|(?:请|以后)(?:先|别|不要|直接)|如果.{1,40}(?:就|否则).{1,}/i;
 
   function analyzable(entry) {
-    if (!entry || entry.privateOnly || !question(entry.id) || entry.id === "now") return false;
+    if (!entry || entry.privateOnly || !question(entry.id) || question(entry.id).sensitive) return false;
     const t = inline(entry.answer);
     return validPicks(entry.id,entry.picks) && hasResponse(entry) && !optOut.test(t) && !unsafeContext.test(t);
   }
 
-  function needsModel(entry) {
+  function hasCustomText(entry) {
     return analyzable(entry) && !!inline(entry.answer) && !question(entry.id).choices.includes(inline(entry.answer));
   }
 
@@ -139,7 +213,7 @@ const Proust = (() => {
     if (!analyzable(entry)) return null;
     const s = inline(entry.answer);
     if (!s) return patterns.read(entry.picks,usedScopes);
-    if (!needsModel(entry)) return patterns.read([s],usedScopes);
+    if (!hasCustomText(entry)) return patterns.read([s],usedScopes);
     if (explicit.test(s)) return { reflection: "", prompt: null };
     // Avoid inferring a preference from a rejected option or someone else's view.
     // An explicitly preferred clause takes precedence over an earlier anecdote.
@@ -149,13 +223,31 @@ const Proust = (() => {
     for(const clause of stronger.length?stronger:clauses){
       if(/^(?:他们|他|她|别人|有人|朋友|大家|同事|家人|父母).{0,5}(?:说|喜欢|认为|想要|觉得|希望|要求|需要|劝)/.test(clause))continue;
       if(/讨厌|不想|不爱|不喜欢|害怕|拒绝|不愿|没有|反感|不再|不希望|无法忍受|受不了|厌恶|最烦|不算|不够|不太|从不|不必|不接受|不需要|别再|请别|不要|并非|未必|不是|不适合|不享受|不值得|不擅长/.test(clause))continue;
-      const reading=matchCue(clause,usedScopes);
+      const reading=matchCue(clause,usedScopes,entry.id);
       if(reading)return reading;
     }
     return null;
   }
 
-  function matchCue(s,usedScopes) {
+  // A cue such as "coffee" in a lesson is weak evidence for a need to rest.
+  // In narrower contexts accept only a direct clue, otherwise keep the text.
+  const contextual={
+    learn:[/看.{0,5}示范|观察别人怎么做|看.{0,5}做一遍/,/弄懂.{0,4}原理|先.{0,3}懂.{0,3}道理/,/动手试|自己试一试/,/请教|先问人/],
+    change:[/缩短计划|简化步骤|精简计划/,/练.{0,4}难点|最想练好/,/挑.{0,4}感兴趣的|看心情/,/改天再|下次完整/],
+    role:[/搭书架|做木架/,/调查.{0,3}读者|研究.{0,4}读者/,/设计橱窗|布置橱窗/,/陪孩子.{0,3}读/,/邀请邻居|找人合办/,/整理.{0,3}目录/],
+    value:[/免费借|人人.{0,3}能借/,/备用金|周转金|留足余钱/,/独立选书|自由选书|自己选书/,/阅读角|舒服.{0,3}椅子/],
+    signal:[/刚才说了什么|之前说了什么|上一句话/,/平常.{0,3}不同|跟平时比/,/周围.{0,4}发生|周围的环境/,/自己的感受|我的感受/],
+    reply:[/散步回来|离开屏幕|先冷静/,/自己的诉求|自己在意什么/,/换位思考|换个角度/,/写.{0,4}草稿|先写一版/]
+  };
+  function matchCue(s,usedScopes,id) {
+    if(contextual[id]){
+      const hits=contextual[id].map(re=>s.match(re));
+      const index=hits.findIndex(Boolean);
+      if(index<0 || hits.filter(Boolean).length>1 || /[不莫勿别]$/.test(s.slice(0,hits[index].index)))return null;
+      const reading=patterns.read([question(id).choices[index]],usedScopes);
+      if(!reading?.prompt)return null;
+      return {reflection:reading.reflection,prompt:{...reading.prompt,cue:hits[index][0],via:"rules"}};
+    }
     for (const [pattern, reflection, scope, ask, a, b, except] of forks) {
       const m = s.match(pattern);
       if (!m || /[不莫勿别]$/.test(s.slice(0,m.index))) continue;
@@ -168,32 +260,11 @@ const Proust = (() => {
   const restricted = /[\r\n\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069<>]|(?:https?:\/\/|!\[|\]\(|\bsk-[\w-]{8,}|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|(?:\d[ -]?){10})/iu;
   const cleanString = (s, max) => typeof s === "string" && s.trim() && size(s) <= max && !restricted.test(s);
 
-  // Model output is data. Build a new object from an allow-list. It cannot
-  // approve a rule, set permissions, or attach itself to another answer.
-  function validateReading(raw, entry, usedScopes = []) {
-    if (!needsModel(entry)) return null;
-    if (!raw || typeof raw !== "object" || !cleanString(raw.reflection, 100) ||
-        !raw.reflection.startsWith("我") || unsafeContext.test(raw.reflection)) throw Error("reflection");
-    const result = { reflection: raw.reflection.trim(), prompt: null };
-    const f = raw.prompt;
-    if (f === null || explicit.test(entry.answer)) return result;
-    if (!f || !cleanString(f.cue, 24) || !entry.answer.includes(f.cue)
-        || !cleanString(f.scope, 20) || !cleanString(f.ask, 96) || !cleanString(f.except, 36)
-        || !Array.isArray(f.options) || f.options.length !== 2
-        || !f.options.every(s => cleanString(s, 40)) || inline(f.options[0]) === inline(f.options[1])
-        || !/[？?]$/.test(f.ask) || (f.ask.match(/[？?]/gu) || []).length !== 1
-        || [f.ask,f.scope,...f.options,f.except].some(s => unsafeContext.test(s))) throw Error("branch");
-    if (!usedScopes.includes(f.scope)) result.prompt = {
-      cue: f.cue, ask: f.ask, scope: f.scope, options: f.options.slice(), except: f.except, via: "model"
-    };
-    return result;
-  }
-
   function makeRecord(entry, reading, reply = null) {
     const q = question(entry.id);
     const answer = String(entry.answer || "").trim();
     if (!q || !validPicks(q.id,entry.picks) || !hasResponse(entry) || answer.length > limits.answer) throw Error("answer");
-    const record = { id: q.id, answer, picks: [...(entry.picks || [])], privateOnly: !!entry.privateOnly, source: "本人", via: "verbatim",
+    const record = { id: q.id, answer, picks: [...(entry.picks || [])], privateOnly: !!(q.sensitive || entry.privateOnly), source: "本人", via: "verbatim",
       reflection: "", keep: false, prompt: null, follow: null, rule: null, approval: null };
     if (!analyzable(record)) return record;
     if (reading?.reflection) {
@@ -215,6 +286,51 @@ const Proust = (() => {
     return record;
   }
 
+  // These links change interview order and the on-screen reason only. No
+  // inferred preference or extra piece of evidence is added to the export.
+  function connections(records){
+    const pick=Object.fromEntries(records.filter(usablePreset).map(r=>[r.id,question(r.id).choices.indexOf(r.picks[0])]));
+    const hints={};
+    if(pick.afternoon===2 && pick.change===3)hints.change="你也提到过做完事情的满足感。再看看什么时候愿意改天继续";
+    if(pick.afternoon===3 && pick.learn!=null)hints.learn="你选了学会新东西，再看看你希望别人怎样教";
+    if(pick.learn===0 && pick.change===1)hints.change="看完整示范和专练难点可以分开。这里单问练习时间怎么用";
+    if(pick.friend===1 && pick.mistake===1)hints.mistake="你珍惜坦率，也能原谅口误。再看看说错话后怎么澄清";
+    if(pick.friend===2 && pick.mistake===3)hints.mistake="你看重守约，也在意补救。再看看守不住约定时怎么做";
+    if(pick.role===2 && pick.value!==undefined && pick.value!==3)hints.value="你想设计橱窗。这里单问预算有限时该保住什么";
+    if(pick.role===3 && pick.value===0)hints.role="你在意借书的机会。再看看具体陪读时需要怎样的帮助";
+    if(pick.role===4 && pick.value===2)hints.value="你想邀请邻居合办，也希望保留选书权。再看看怎样商量条件";
+    if(pick.friend===0 && pick.reply===1)hints.reply="你希望有人听你说完。这里换到需要自己表达不满的场合";
+    return hints;
+  }
+
+  // A person may like a quality in a friend without wanting it from an assistant.
+  // Resolve ambiguous transfers before turning a single choice into guidance.
+  function followups(records, asked = new Set()) {
+    const remaining=limits.follow-asked.size;
+    if(remaining<=0)return [];
+    const group=id=>groups.findIndex(g=>g.ids.includes(id));
+    const covered=new Set([...asked].map(group));
+    const used=new Set(records.filter(r=>asked.has(r.id)||r.rule).map(r=>r.rule?.scope || r.prompt?.scope));
+    const candidates=records.filter(r=>analyzable(r) && r.prompt && !r.follow && !r.rule && !r.keep &&
+      (r.via!=="preset" || !hasCustomText(r)) &&
+      !r.revised && r.via!=="external" && !asked.has(r.id));
+    const plan=[], links=connections(records);
+    const priority=["friend","value","change","reply","taste","afternoon","mistake","role","learn","signal","gift"];
+    while(plan.length<remaining){
+      const ordered=candidates.filter(r=>!used.has(r.prompt.scope)).map(r=>{
+        const written=hasCustomText(r), multi=!r.answer && r.picks.length>1;
+        const score=(written?5:multi?4:links[r.id]?2:0)+(covered.has(group(r.id))?0:3);
+        return {r,score,rank:priority.indexOf(r.id),why:written?"核对你原话里的一个意思":multi?"你选了几项，先确认最像你的那一项":links[r.id]||"换个情境，看看这份偏好是否还适用"};
+      }).sort((a,b)=>b.score-a.score||a.rank-b.rank);
+      if(!ordered.length)break;
+      const {r,why}=ordered[0];
+      plan.push({id:r.id,why});
+      used.add(r.prompt.scope);
+      covered.add(group(r.id));
+    }
+    return plan;
+  }
+
   function validRule(rule) {
     return !!rule && cleanString(rule.scope, 22) && cleanString(rule.action, 48) &&
       cleanString(rule.except, 40) && !unsafeContext.test([rule.scope,rule.action,rule.except].join(" "));
@@ -223,7 +339,7 @@ const Proust = (() => {
   function customParts(record) {
     if (!analyzable(record)) return [];
     const parts=[];
-    if (needsModel(record)) parts.push({question:question(record.id).title.replace("\n",""),answer:record.answer});
+    if (hasCustomText(record)) parts.push({question:question(record.id).title.replace("\n",""),answer:record.answer});
     if (record.follow?.index===2) {
       const t=record.follow.answer;
       if(!unsafeContext.test(t) && !optOut.test(t)) parts.push({question:record.follow.ask,answer:t});
@@ -262,9 +378,12 @@ const Proust = (() => {
 
   // Rebuild from eligible answers every time. A different source, branch, or
   // edited interpretation cannot inherit approval from a previous suggestion.
+  function usablePreset(r){
+    return analyzable(r) && !r.answer && r.picks.length>0 && r.via==="preset" && !r.revised && r.follow?.index!==2;
+  }
   function synthesize(records) {
     const inputs=records.flatMap((r,i)=>{
-      if (!analyzable(r) || r.answer || r.via!=="preset" || r.revised || r.follow?.index===2) return [];
+      if (!usablePreset(r)) return [];
       const label=r.picks[0],index=question(r.id).choices.indexOf(label);
       if(index<0)return [];
       return [{id:r.id,number:i+1,label,index,branch:r.follow?.index ?? 2}];
@@ -360,6 +479,7 @@ const Proust = (() => {
     for (const [i,r] of records.entries()) {
       const q = question(r.id);
       parts.push(`### 〔${i+1}〕${q.lead}`,"");
+      if(q.sensitive) parts.push("仅记录这次的近况，不作长期偏好解读。","");
       parts.push("**原问**　" + q.title.replace("\n",""),"");
       if (r.picks.length) parts.push("**我选择的选项**　" + r.picks.map(escapeMd).join("、"),"");
       if (r.answer) parts.push("**我的原话**","",quote(r.answer),"");
@@ -370,8 +490,8 @@ const Proust = (() => {
     return parts.join("\n").trim() + attribution;
   }
 
-  return Object.freeze({ questions, limits, repository, question, size, inline, hasResponse, validPicks, analyzable,
-    needsModel, localReading, validateReading, makeRecord, validRule, approve, approved, editRule, ruleLine, card, portrait,
+  return Object.freeze({ questions, groups, basics, followups, limits, repository, question, size, inline, hasResponse, validPicks, analyzable,
+    hasCustomText, localReading, makeRecord, validRule, approve, approved, editRule, ruleLine, card, portrait,
     analysisPrompt, importAnalysis, synthesize, choose, allowChoice });
 })();
 if (typeof module !== "undefined") module.exports = Proust;
